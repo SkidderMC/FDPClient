@@ -1,7 +1,10 @@
 package net.ccbluex.liquidbounce.features.module.modules.combat
 
 import net.ccbluex.liquidbounce.event.AttackEvent
+import net.ccbluex.liquidbounce.event.EventState
 import net.ccbluex.liquidbounce.event.GameTickEvent
+import net.ccbluex.liquidbounce.event.PacketEvent
+import net.ccbluex.liquidbounce.event.TickEndEvent
 import net.ccbluex.liquidbounce.event.UpdateEvent
 import net.ccbluex.liquidbounce.event.handler
 import net.ccbluex.liquidbounce.features.module.Category
@@ -9,14 +12,37 @@ import net.ccbluex.liquidbounce.features.module.Module
 import net.ccbluex.liquidbounce.features.module.modules.combat.AutoClicker.canClick
 import net.ccbluex.liquidbounce.features.module.modules.combat.AutoClicker.canItemBlock
 import net.ccbluex.liquidbounce.utils.attack.EntityUtils.isSelected
+import net.ccbluex.liquidbounce.utils.client.BlinkUtils
 import net.ccbluex.liquidbounce.utils.client.EntityLookup
+import net.ccbluex.liquidbounce.utils.client.PacketUtils.sendPacket
 import net.ccbluex.liquidbounce.utils.extensions.getDistanceToEntityBox
 import net.ccbluex.liquidbounce.utils.extensions.getPing
+import net.ccbluex.liquidbounce.utils.extensions.eyes
+import net.ccbluex.liquidbounce.utils.extensions.hitBox
+import net.ccbluex.liquidbounce.utils.extensions.minus
+import net.ccbluex.liquidbounce.utils.extensions.plus
+import net.ccbluex.liquidbounce.utils.extensions.times
 import net.ccbluex.liquidbounce.utils.extensions.toTicks
+import net.ccbluex.liquidbounce.utils.kotlin.RandomUtils.nextInt
+import net.ccbluex.liquidbounce.utils.rotation.RotationUtils.currentRotation
+import net.ccbluex.liquidbounce.utils.rotation.RotationUtils.getVectorForRotation
 import net.ccbluex.liquidbounce.utils.timing.MSTimer
 import net.ccbluex.liquidbounce.utils.timing.TickedActions.nextTick
 import net.minecraft.client.settings.GameSettings
+import net.minecraft.entity.Entity
 import net.minecraft.entity.EntityLivingBase
+import net.minecraft.item.ItemStack
+import net.minecraft.item.ItemSword
+import net.minecraft.network.Packet
+import net.minecraft.network.play.client.C02PacketUseEntity
+import net.minecraft.network.play.client.C07PacketPlayerDigging
+import net.minecraft.network.play.client.C07PacketPlayerDigging.Action.RELEASE_USE_ITEM
+import net.minecraft.network.play.client.C03PacketPlayer
+import net.minecraft.network.play.client.C08PacketPlayerBlockPlacement
+import net.minecraft.network.play.server.S08PacketPlayerPosLook
+import net.minecraft.util.BlockPos
+import net.minecraft.util.EnumFacing
+import java.util.IdentityHashMap
 import kotlin.math.min
 
 /**
@@ -33,14 +59,14 @@ import kotlin.math.min
  */
 object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COMBAT_LEGIT) {
 
-    private val mode                  by choices("Mode", arrayOf("Attack", "Damage"), "Damage")
-        .describe("How to block attacks.")
-    private val delay                 by int("Delay", 10, 0..20)
+    private val mode                  by choices("Mode", arrayOf("Attack", "Damage", "LagTest", "Universal", "LagFull2"), "Damage")
+        .describe("How to block attacks. LagTest/LagFull2: lag probes that hold your own hits and replay them on a fixed schedule. Universal: the same lag-based probe with a randomized cycle.")
+    private val delay                 by int("Delay", 10, 0..20) { mode != "LagTest" && mode != "Universal" && mode != "LagFull2" }
         .describe("Delay between blocks in ticks.")
-    private val hold                  by int("Hold", 2, 0..20)
+    private val hold                  by int("Hold", 2, 0..20) { mode != "LagTest" && mode != "Universal" && mode != "LagFull2" }
         .describe("Duration to hold the block.")
-    private val range                 by float("Range", 3f, 1f..5f)             { mode == "Damage" }
-        .describe("Range to block attacks from.")
+    private val range                 by float("Range", 3f, 1f..5f)
+        .describe("Range to block attacks from. The lag probes run their cycle while a target is inside it.")
     private val onlyWhenHurt          by boolean("OnlyWhenHurt", true)                      { mode == "Damage" }
         .describe("Only block when you are hurt.")
     private val before                by int("Before", 4, 0..20)                { mode == "Damage" && !pingCompensation }
@@ -52,13 +78,39 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
     private val leftClickPressed      by boolean("LeftClickPressed", true)
         .describe("Only block when left mouse button is pressed.")
     private val rightClickPressed     by boolean("RightClickPressed", false)
-        .describe("Only block when right mouse button is pressed.")
+        .describe("Only run AutoBlock while the right mouse button is held. Gates the module only - it never stops you from attacking.")
+
+    // ── LagTest ─────────────────────────────────────────────────────────
+
+    private val lagTestC08OnX2 by boolean("LagTestC08OnX2", false) { mode == "LagTest" }
+        .describe("Release one tick earlier (x+3 instead of x+4). The C08 stays at the tail of the queue.")
+
+    private val lagNoAttackWhileBlocking by boolean("NoAttackWhileBlocking", true) {
+        mode == "LagTest" || mode == "Universal" || mode == "LagFull2"
+    }.describe("Drop a click instead of sending it in front of the cycle's release C07.")
+
+    private val lagNoAttackWhileBlockingChance by int("NoAttackWhileBlockingChance", 100, 0..100) {
+        mode == "Universal" && lagNoAttackWhileBlocking
+    }.describe("Percent of those clicks actually dropped in Universal. The rest go out live.")
 
     init {
         group("General", "Mode", "Delay", "Hold", "Range")
         group("Damage", "OnlyWhenHurt", "Before", "PingCompensation", "CompensationThreshold")
         group("Input", "LeftClickPressed", "RightClickPressed")
+        group("LagProbe", "NoAttackWhileBlocking", "NoAttackWhileBlockingChance", "LagTestC08OnX2")
     }
+
+    private val lagMode: Boolean
+        get() = mode == "LagTest"
+
+    private val universalMode: Boolean
+        get() = mode == "Universal"
+
+    private val lagFull2Mode: Boolean
+        get() = mode == "LagFull2"
+
+    private val lagProbe: Boolean
+        get() = lagMode || universalMode || lagFull2Mode
 
     private val canBlock: Boolean
         get() = canClick && canItemBlock()
@@ -77,11 +129,38 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
     private var timer = MSTimer()
     private var isBlocking = false
 
+    private var lagPhase = 0
+
+    private var lagHolding = false
+
+    /** Wire block state; `MixinEntityPlayerSP` reads it as a use-item source next to `KillAura.blockStatus`. */
+    var lagBlocking = false
+
+    private var lagForcedRender = false
+
+    private var lag2Cycle = 4
+
+    private var lagFull2Warmed = false
+
+    private var lagC07Queued = false
+
+    private var lagAttackTarget: Entity? = null
+
+    private val lagAttackOwners = IdentityHashMap<Packet<*>, Entity>()
+
     override val tag
-        get() = "${hold * 50L}"
+        get() = when (mode) {
+            "LagTest" -> "LagTest"
+            "Universal" -> "Universal"
+            "LagFull2" -> "LagFull2"
+            else -> "${hold * 50L}"
+        }
 
     override fun onDisable() {
         timer.reset()
+
+        // Never leave a held queue or a half cycle behind when the module goes off.
+        lagReset()
 
         // Release the simulated block key when the module is disabled
         if (isBlocking && !physicalBlock) {
@@ -143,6 +222,13 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
      * This minimizes the window where the sword is unblocked around a swing.
      */
     val onAttack = handler<AttackEvent> { event ->
+        if (lagHoldsBlockAgainstAttack()) {
+            event.cancelEvent()
+            return@handler
+        }
+
+        lagAttackTarget = event.targetEntity
+
         if (mode != "Attack") return@handler
 
         if (event.targetEntity == null) return@handler
@@ -196,6 +282,8 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
      *   physically holding right-click (to avoid conflicting with manual input).
      */
     val onUpdate = handler<UpdateEvent> {
+        if (lagProbe) return@handler
+
         if (!isBlocking) {
             return@handler
         }
@@ -222,6 +310,273 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
         if (!physicalBlock) {
             mc.gameSettings.keyBindUseItem.pressed = isBlocking
         }
+    }
+
+    // ── LagTest: fixed five-tick lag probe ──────────────────────────────
+
+    val onLagFull2Warm = handler<TickEndEvent> {
+        if (!lagFull2Mode || lagPhase != 0 || lagHolding || lagFull2Warmed) return@handler
+
+        val player = mc.thePlayer ?: return@handler
+        if (rightClickPressed && !GameSettings.isKeyDown(mc.gameSettings.keyBindUseItem)) return@handler
+        if (!hasTargetInRange()) return@handler
+        if (player.isDead || mc.currentServerData == null || player.heldItem?.item !is ItemSword) return@handler
+
+        lagFull2Warmed = true
+        lagC07Queued = false
+        lagHolding = true
+        lagForceRender()
+    }
+
+    val onLagTestTick = handler<GameTickEvent> {
+        if (!lagProbe) {
+            if (lagHolding || lagBlocking || lagForcedRender) lagReset()
+            return@handler
+        }
+
+        val player = mc.thePlayer ?: return@handler
+
+        if (rightClickPressed && !GameSettings.isKeyDown(mc.gameSettings.keyBindUseItem)) {
+            lagReset()
+            return@handler
+        }
+
+        if (!hasTargetInRange()) {
+            lagReset()
+            return@handler
+        }
+
+        if (player.isDead || mc.currentServerData == null || player.heldItem?.item !is ItemSword) {
+            lagReset()
+            return@handler
+        }
+
+        lagForceRender()
+
+        if (lagFull2Mode) {
+            tickLagFull2(player.heldItem)
+            return@handler
+        }
+
+        if (universalMode) {
+            tickLag2(player.heldItem)
+            return@handler
+        }
+
+        when (lagPhase) {
+            0 -> {
+                lagHolding = true
+                lagQueue(C07PacketPlayerDigging(RELEASE_USE_ITEM, BlockPos.ORIGIN, EnumFacing.DOWN))
+                lagBlocking = false
+                lagC07Queued = true
+                lagPhase = 1
+            }
+
+            1 -> lagPhase = 2
+
+            2 -> if (lagTestC08OnX2) lagRelease(player.heldItem) else lagPhase = 3
+
+            3 -> lagRelease(player.heldItem)
+
+            else -> lagPhase = 0
+        }
+    }
+
+    val onLagPacket = handler<PacketEvent> { event ->
+        if (!lagProbe || event.isCancelled) return@handler
+
+        if (event.eventType == EventState.RECEIVE) {
+            if (event.packet is S08PacketPlayerPosLook && lagHolding) lagFlush()
+            return@handler
+        }
+
+        if (event.eventType != EventState.SEND) return@handler
+
+        if (!lagHolding) return@handler
+
+        if (event.packet is C02PacketUseEntity && event.packet.action == C02PacketUseEntity.Action.ATTACK) {
+            lagAttackTarget?.let { lagAttackOwners[event.packet] = it }
+        }
+
+        BlinkUtils.blink(event.packet, event, sent = true, receive = false)
+    }
+
+    private fun lagQueue(packet: Packet<*>) {
+        synchronized(BlinkUtils.packets) {
+            BlinkUtils.packets += packet
+        }
+    }
+
+    private fun tickLag2(stack: ItemStack?) {
+        when (lagPhase) {
+            0 -> {
+                val roll = nextInt(endExclusive = 100)
+                lag2Cycle = if (roll < 50) 4 else if (roll < 80) 5 else 3
+                lagHolding = true
+                lagQueue(C07PacketPlayerDigging(RELEASE_USE_ITEM, BlockPos.ORIGIN, EnumFacing.DOWN))
+                lagBlocking = false
+                lagC07Queued = true
+                lagPhase = 1
+            }
+
+            1 -> if (lag2Cycle == 3) lagRelease(stack, 2) else lagPhase = 2
+
+            2 -> if (lag2Cycle == 3) lagPhase = 0 else lagRelease(stack, 3)
+
+            3 -> lagPhase = if (lag2Cycle == 5) 4 else 0
+
+            else -> lagPhase = 0
+        }
+    }
+
+    private fun tickLagFull2(stack: ItemStack?) {
+        when (lagPhase) {
+            0 -> {
+                if (lagFull2Warmed) {
+                    lagFull2Warmed = false
+                } else {
+                    lagHolding = true
+                }
+
+                lagC07Queued = false
+                lagPhase = 1
+            }
+
+            1 -> {
+                lagHolding = true
+                lagQueue(C07PacketPlayerDigging(RELEASE_USE_ITEM, BlockPos.ORIGIN, EnumFacing.DOWN))
+                lagBlocking = false
+                lagC07Queued = true
+                lagPhase = 2
+            }
+
+            2 -> lagPhase = 3
+
+            3 -> lagRelease(stack, 4)
+
+            else -> lagPhase = 0
+        }
+    }
+
+    private fun lagRelease(stack: ItemStack?, nextPhase: Int = 4) {
+        lagHolding = true
+        lagQueue(C08PacketPlayerBlockPlacement(stack))
+        lagFlush()
+
+        lagBlocking = true
+        lagForceRender()
+
+        lagC07Queued = false
+        lagPhase = nextPhase
+    }
+
+    private fun lagHoldsBlockAgainstAttack(): Boolean {
+        if (!lagProbe || !lagNoAttackWhileBlocking || !lagBlocking) return false
+        if (lagHolding && lagC07Queued) return false
+        if (universalMode) return nextInt(endExclusive = 100) < lagNoAttackWhileBlockingChance
+        return true
+    }
+
+    private fun lagForceRender() {
+        if (KillAura.blockStatus) return
+
+        lagForcedRender = true
+        KillAura.renderBlocking = true
+    }
+
+    private fun lagClearRender() {
+        lagBlocking = false
+
+        if (!lagForcedRender) return
+
+        lagForcedRender = false
+        if (!KillAura.blockStatus) KillAura.renderBlocking = false
+    }
+
+    private fun lagFlush() {
+        // BlinkS shares this queue - only ever flush one this probe opened.
+        if (!lagHolding) return
+
+        lagHolding = false
+
+        if (lagPhase == 0) {
+            lagFull2Warmed = false
+        }
+
+        lagPadBlockBurst()
+
+        BlinkUtils.unblink()
+
+        lagAttackOwners.clear()
+    }
+
+    /**
+     * Grim's PacketOrderJ cancels a block raised straight out of an attack. Whenever a burst carries
+     * a hit and the C08 with no C03 between them, rebuild the right-click pair right in front of it.
+     */
+    private fun lagPadBlockBurst() {
+        val player = mc.thePlayer ?: return
+
+        synchronized(BlinkUtils.packets) {
+            val packets = BlinkUtils.packets
+
+            val pads = mutableListOf<Pair<Int, Entity>>()
+            var attack: C02PacketUseEntity? = null
+
+            for ((index, packet) in packets.withIndex()) {
+                when (packet) {
+                    is C03PacketPlayer -> attack = null
+
+                    is C02PacketUseEntity -> if (packet.action == C02PacketUseEntity.Action.ATTACK) attack = packet
+
+                    is C08PacketPlayerBlockPlacement -> {
+                        val target = attack?.let { lagAttackOwners[it] }
+                        attack = null
+
+                        if (target != null) pads += index to target
+                    }
+                }
+            }
+
+            if (pads.isEmpty()) return
+
+            val rotation = currentRotation
+            val lookAt = player.eyes.add(
+                getVectorForRotation(
+                    rotation?.yaw ?: player.rotationYaw,
+                    rotation?.pitch ?: player.rotationPitch
+                ) * 6.0
+            )
+
+            for ((index, target) in pads.asReversed()) {
+                val hitVec = target.hitBox.calculateIntercept(player.eyes, lookAt)?.hitVec
+                    ?: target.positionVector.addVector(0.0, target.height.toDouble() / 2.0, 0.0)
+
+                packets.addAll(
+                    index,
+                    listOf(
+                        C02PacketUseEntity(target, hitVec - target.positionVector),
+                        C02PacketUseEntity(target, C02PacketUseEntity.Action.INTERACT)
+                    )
+                )
+            }
+        }
+    }
+
+    private fun lagReset() {
+        lagFlush()
+
+        // A cycle dropped after its C08 would leave the server holding a block nothing releases.
+        if (lagBlocking && !KillAura.blockStatus) {
+            sendPacket(C07PacketPlayerDigging(RELEASE_USE_ITEM, BlockPos.ORIGIN, EnumFacing.DOWN))
+        }
+
+        lagClearRender()
+        lagFull2Warmed = false
+        lagC07Queued = false
+        lagPhase = 0
+
+        lagAttackOwners.clear()
     }
 
     /**
