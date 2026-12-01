@@ -36,7 +36,18 @@ object BlinkUtils : MinecraftInstance, Listenable {
     val isBlinking
         get() = (packets.size + packetsReceived.size) > 0
 
-    fun blink(packet: Packet<*>, event: PacketEvent, sent: Boolean? = true, receive: Boolean? = true) {
+    /**
+     * [receiveFilter] is asked about every incoming packet while the receive side is frozen. Returning
+     * false lets that packet through untouched, which is how a caller keeps entity positions live
+     * (Rise's `players = false`) while everything else still waits in the queue.
+     */
+    fun blink(
+        packet: Packet<*>,
+        event: PacketEvent,
+        sent: Boolean? = true,
+        receive: Boolean? = true,
+        receiveFilter: ((Packet<*>) -> Boolean)? = null
+    ) {
         val player = mc.thePlayer ?: return
 
         if (event.isCancelled || player.isDead || mc.currentServerData == null) return
@@ -118,6 +129,8 @@ object BlinkUtils : MinecraftInstance, Listenable {
 
         if (sent == true && receive == true) {
             if (event.eventType == EventState.RECEIVE && player.ticksExisted > 10) {
+                if (receiveFilter != null && !receiveFilter(packet)) return
+
                 event.cancelEvent()
                 synchronized(packetsReceived) {
                     packetsReceived += packet
