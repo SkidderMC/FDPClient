@@ -101,7 +101,7 @@ public abstract class MixinRendererLivingEntity extends MixinRender {
     private <T extends EntityLivingBase> void injectChamsPre(T entity, double x, double y, double z, float entityYaw, float partialTicks, CallbackInfo callbackInfo) {
         final Chams chams = Chams.INSTANCE;
         final ESP esp = ESP.INSTANCE;
-        boolean shouldRender = chams.handleEvents() && chams.getTargets() && EntityUtils.INSTANCE.isSelected(entity, false) || esp.handleEvents() && esp.shouldRender(entity) && esp.getMode().equals("Gaussian");
+        boolean shouldRender = chams.handleEvents() && chams.getTargets() && EntityUtils.INSTANCE.isSelected(entity, false) || esp.handleEvents() && esp.shouldRender(entity) && esp.getModeKind() == ESP.EspMode.GAUSSIAN;
         final NoRender noRender = NoRender.INSTANCE;
 
         if (noRender.handleEvents() && noRender.shouldStopRender(entity)) {
@@ -119,7 +119,7 @@ public abstract class MixinRendererLivingEntity extends MixinRender {
     private <T extends EntityLivingBase> void injectChamsPost(T entity, double x, double y, double z, float entityYaw, float partialTicks, CallbackInfo callbackInfo) {
         final Chams chams = Chams.INSTANCE;
         final ESP esp = ESP.INSTANCE;
-        boolean shouldRender = chams.handleEvents() && chams.getTargets() && EntityUtils.INSTANCE.isSelected(entity, false) || esp.handleEvents() && esp.shouldRender(entity) && esp.getMode().equals("Gaussian");
+        boolean shouldRender = chams.handleEvents() && chams.getTargets() && EntityUtils.INSTANCE.isSelected(entity, false) || esp.handleEvents() && esp.shouldRender(entity) && esp.getModeKind() == ESP.EspMode.GAUSSIAN;
         final NoRender noRender = NoRender.INSTANCE;
 
         if (shouldRender) {
@@ -312,7 +312,8 @@ public abstract class MixinRendererLivingEntity extends MixinRender {
         boolean semiVisible = !visible && (!entitylivingbaseIn.isInvisibleToPlayer(mc.thePlayer) || (trueSight.handleEvents() && trueSight.getEntities()));
         if(visible || semiVisible) {
             final ESP esp = ESP.INSTANCE;
-            boolean shouldRenderGaussianESP = esp.handleEvents() && esp.shouldRender(entitylivingbaseIn) && esp.getMode().equals("Gaussian");
+            final boolean espTarget = esp.handleEvents() && esp.shouldRender(entitylivingbaseIn);
+            boolean shouldRenderGaussianESP = espTarget && esp.getModeKind() == ESP.EspMode.GAUSSIAN;
             if (!shouldRenderGaussianESP) {
                 if (!bindEntityTexture(entitylivingbaseIn)) {
                     return;
@@ -331,15 +332,15 @@ public abstract class MixinRendererLivingEntity extends MixinRender {
                 alphaFunc(516, 0.003921569F);
             }
 
-            if (esp.handleEvents() && esp.shouldRender(entitylivingbaseIn)) {
+            if (espTarget) {
                 boolean fancyGraphics = mc.gameSettings.fancyGraphics;
                 mc.gameSettings.fancyGraphics = false;
 
                 float gamma = mc.gameSettings.gammaSetting;
                 mc.gameSettings.gammaSetting = 100000F;
 
-                switch (esp.getMode().toLowerCase()) {
-                    case "wireframe":
+                switch (esp.getModeKind()) {
+                    case WIREFRAME:
                         glPushMatrix();
                         glPushAttrib(GL_ALL_ATTRIB_BITS);
                         glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
@@ -355,7 +356,7 @@ public abstract class MixinRendererLivingEntity extends MixinRender {
                         glPopAttrib();
                         glPopMatrix();
                         break;
-                    case "outline":
+                    case OUTLINE:
                         ClientUtils.INSTANCE.disableFastRender();
                         RenderUtils.resetColor();
 
