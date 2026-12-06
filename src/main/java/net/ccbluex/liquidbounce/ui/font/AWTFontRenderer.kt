@@ -23,6 +23,7 @@ import org.lwjgl.opengl.GL12.GL_CLAMP_TO_EDGE
 import org.lwjgl.BufferUtils
 import java.awt.*
 import java.awt.image.BufferedImage
+import java.nio.Buffer
 import java.nio.ByteBuffer
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -403,7 +404,7 @@ class AWTFontRenderer(
                 pixels.put((argb ushr 24 and 0xFF).toByte())
             }
         }
-        pixels.flip()
+        (pixels as Buffer).flip()
         bindTexture(texture)
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
         glTexSubImage2D(

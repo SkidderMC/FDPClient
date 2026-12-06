@@ -13,6 +13,7 @@ import org.lwjgl.util.vector.Matrix4f
 import org.lwjgl.util.vector.Vector2f
 import org.lwjgl.util.vector.Vector3f
 import org.lwjgl.util.vector.Vector4f
+import java.nio.Buffer
 import kotlin.math.abs
 
 object WorldToScreen : MinecraftInstance {
@@ -39,9 +40,10 @@ object WorldToScreen : MinecraftInstance {
     }
 
     private fun loadMatrix(type: Int, destination: Matrix4f) {
-        matrixBuffer.clear()
+        // ByteBuffer/FloatBuffer.clear() only returns Buffer on Java 8; the covariant override
+        // that returns FloatBuffer exists since Java 9 and crashes the Java 8 client.
+        (matrixBuffer as Buffer).clear()
         glGetFloat(type, matrixBuffer)
-        matrixBuffer.rewind()
         destination.load(matrixBuffer)
     }
 

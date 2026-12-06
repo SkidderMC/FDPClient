@@ -9,16 +9,11 @@ import java.nio.Buffer
 import java.nio.ByteBuffer
 
 /**
- * Prevents crashes when flip() is called from higher Java versions.
+ * Flips [this] through the Java 8 [Buffer] signature.
+ *
+ * [ByteBuffer.flip] was widened to return [ByteBuffer] in Java 9; code compiled against that
+ * declaration throws [NoSuchMethodError] on the Java 8 client.
  */
 fun ByteBuffer.flipSafely() {
-    try {
-        flip()
-    } catch (ex: Exception) {
-        try {
-            (this as Buffer).flip()
-        } catch (any: Exception) {
-            any.printStackTrace()
-        }
-    }
+    (this as Buffer).flip()
 }

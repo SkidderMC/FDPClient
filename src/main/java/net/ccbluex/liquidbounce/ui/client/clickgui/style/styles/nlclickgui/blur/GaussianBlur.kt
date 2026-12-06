@@ -9,6 +9,7 @@ import net.minecraft.client.shader.Framebuffer
 import org.lwjgl.BufferUtils
 import org.lwjgl.opengl.GL11
 import org.lwjgl.opengl.GL20
+import java.nio.Buffer
 import java.nio.FloatBuffer
 
 object GaussianBlur {
@@ -27,12 +28,12 @@ object GaussianBlur {
 
         GL20.glUniform1f(blurShader.getUniform("radius"), radius)
 
-        weightBuffer.clear()
+        (weightBuffer as Buffer).clear()
         val kernelRadius = radius.toInt()
         for (i in 0..kernelRadius) {
             weightBuffer.put(calculateGaussianValue(i.toFloat(), radius / 2f))
         }
-        weightBuffer.rewind()
+        (weightBuffer as Buffer).rewind()
 
         OpenGlHelper.glUniform1(blurShader.getUniform("weights"), weightBuffer)
     }

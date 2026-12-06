@@ -34,21 +34,55 @@ import kotlin.math.pow
 
 object ESP : Module("ESP", Category.VISUAL, Category.SubCategory.RENDER_OVERLAY) {
 
+    /**
+     * Single source of truth for the configured mode names and for the render pass that draws
+     * each mode. The world pass runs from [onRender3D], the glow pass from [onRender2D], and the
+     * remaining modes are applied by the living-entity renderer.
+     */
+    enum class EspMode(val option: String) {
+        BOX("Box"),
+        OTHER_BOX("OtherBox"),
+        WIREFRAME("WireFrame"),
+        TWO_D("2D"),
+        REAL_2D("Real2D"),
+        GAUSSIAN("Gaussian"),
+        OUTLINE("Outline"),
+        GLOW("Glow");
+
+        val isWorldPass: Boolean
+            get() = when (this) {
+                BOX, OTHER_BOX, TWO_D, REAL_2D -> true
+                WIREFRAME, OUTLINE, GAUSSIAN, GLOW -> false
+            }
+
+        val isScreenPass: Boolean
+            get() = this == GLOW
+
+        companion object {
+            fun from(option: String): EspMode =
+                EspMode.entries.firstOrNull { it.option == option } ?: BOX
+        }
+    }
+
     private val projectedPoint = FloatArray(3)
 
     val mode by choices(
         "Mode",
-        arrayOf("Box", "OtherBox", "WireFrame", "2D", "Real2D", "Gaussian", "Outline", "Glow"), "Box"
+        EspMode.entries.map { it.option }.toTypedArray(),
+        EspMode.BOX.option
     )
         .describe("Rendering style for highlighted entities.")
 
-    val outlineWidth by float("Outline-Width", 3f, 0.5f..5f) { mode == "Outline" }
+    val modeKind: EspMode
+        get() = EspMode.from(mode)
+
+    val outlineWidth by float("Outline-Width", 3f, 0.5f..5f) { modeKind == EspMode.OUTLINE }
         .describe("Line width of the outline mode.")
 
-    val wireframeWidth by float("WireFrame-Width", 2f, 0.5f..5f) { mode == "WireFrame" }
+    val wireframeWidth by float("WireFrame-Width", 2f, 0.5f..5f) { modeKind == EspMode.WIREFRAME }
         .describe("Line width of the wireframe mode.")
 
-    private val glowSettings = GlowRenderSettings(isSupported = { mode == "Glow" }).also { addValues(it.values) }
+    private val glowSettings = GlowRenderSettings(isSupported = { modeKind.isScreenPass }).also { addValues(it.values) }
 
     private val espColor = ColorSettingsInteger(this, "ESPColor").with(255, 255, 255)
 
@@ -74,8 +108,12 @@ object ESP : Module("ESP", Category.VISUAL, Category.SubCategory.RENDER_OVERLAY)
         if (entities.isEmpty())
             return@handler
 
+        val renderMode = modeKind
+        if (!renderMode.isWorldPass)
+            return@handler
+
         val projection = WorldToScreen.capture()
-        val real2d = mode == "Real2D"
+        val real2d = renderMode == EspMode.REAL_2D
 
         if (real2d) {
             glPushAttrib(GL_ENABLE_BIT)
@@ -101,14 +139,14 @@ object ESP : Module("ESP", Category.VISUAL, Category.SubCategory.RENDER_OVERLAY)
 
             val pos = entity.interpolatedPosition(entity.lastTickPos) - mc.renderManager.renderPos
 
-            when (mode) {
-                "Box", "OtherBox" -> drawEntityBox(entity, color, mode != "OtherBox")
+            when (renderMode) {
+                EspMode.BOX, EspMode.OTHER_BOX -> drawEntityBox(entity, color, renderMode != EspMode.OTHER_BOX)
 
-                "2D" -> {
+                EspMode.TWO_D -> {
                     draw2D(entity, pos.xCoord, pos.yCoord, pos.zCoord, color.rgb, Color.BLACK.rgb)
                 }
 
-                "Real2D" -> {
+                EspMode.REAL_2D -> {
                     val bb = entity.hitBox.offset(-entity.currPos + pos)
                     var minX = Float.MAX_VALUE
                     var minY = Float.MAX_VALUE
@@ -139,6 +177,8 @@ object ESP : Module("ESP", Category.VISUAL, Category.SubCategory.RENDER_OVERLAY)
                         glEnd()
                     }
                 }
+
+                EspMode.WIREFRAME, EspMode.OUTLINE, EspMode.GAUSSIAN, EspMode.GLOW -> Unit
             }
         }
 
@@ -154,7 +194,7 @@ object ESP : Module("ESP", Category.VISUAL, Category.SubCategory.RENDER_OVERLAY)
     }
 
     val onRender2D = handler<Render2DEvent> { event ->
-        if (mc.theWorld == null || mode != "Glow" || entities.isEmpty())
+        if (mc.theWorld == null || !modeKind.isScreenPass || entities.isEmpty())
             return@handler
 
         renderNameTags = false

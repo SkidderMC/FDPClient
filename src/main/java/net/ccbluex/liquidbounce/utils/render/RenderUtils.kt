@@ -77,31 +77,45 @@ object RenderUtils : MinecraftInstance {
     private val DISPLAY_LISTS_2D by lazy {
         val lists = IntArray(4) { glGenLists(1) }
         glNewList(lists[0], GL_COMPILE)
-        quickDrawRect(-7f, 2f, -4f, 3f)
-        quickDrawRect(4f, 2f, 7f, 3f)
-        quickDrawRect(-7f, 0.5f, -6f, 3f)
-        quickDrawRect(6f, 0.5f, 7f, 3f)
+        drawDisplayListRect(-7f, 2f, -4f, 3f)
+        drawDisplayListRect(4f, 2f, 7f, 3f)
+        drawDisplayListRect(-7f, 0.5f, -6f, 3f)
+        drawDisplayListRect(6f, 0.5f, 7f, 3f)
         glEndList()
         glNewList(lists[1], GL_COMPILE)
-        quickDrawRect(-7f, 3f, -4f, 3.3f)
-        quickDrawRect(4f, 3f, 7f, 3.3f)
-        quickDrawRect(-7.3f, 0.5f, -7f, 3.3f)
-        quickDrawRect(7f, 0.5f, 7.3f, 3.3f)
+        drawDisplayListRect(-7f, 3f, -4f, 3.3f)
+        drawDisplayListRect(4f, 3f, 7f, 3.3f)
+        drawDisplayListRect(-7.3f, 0.5f, -7f, 3.3f)
+        drawDisplayListRect(7f, 0.5f, 7.3f, 3.3f)
         glEndList()
         glNewList(lists[2], GL_COMPILE)
-        quickDrawRect(4f, -20f, 7f, -19f)
-        quickDrawRect(-7f, -20f, -4f, -19f)
-        quickDrawRect(6f, -20f, 7f, -17.5f)
-        quickDrawRect(-7f, -20f, -6f, -17.5f)
+        drawDisplayListRect(4f, -20f, 7f, -19f)
+        drawDisplayListRect(-7f, -20f, -4f, -19f)
+        drawDisplayListRect(6f, -20f, 7f, -17.5f)
+        drawDisplayListRect(-7f, -20f, -6f, -17.5f)
         glEndList()
         glNewList(lists[3], GL_COMPILE)
-        quickDrawRect(7f, -20f, 7.3f, -17.5f)
-        quickDrawRect(-7.3f, -20f, -7f, -17.5f)
-        quickDrawRect(4f, -20.3f, 7.3f, -20f)
-        quickDrawRect(-7.3f, -20.3f, -4f, -20f)
+        drawDisplayListRect(7f, -20f, 7.3f, -17.5f)
+        drawDisplayListRect(-7.3f, -20f, -7f, -17.5f)
+        drawDisplayListRect(4f, -20.3f, 7.3f, -20f)
+        drawDisplayListRect(-7.3f, -20.3f, -4f, -20f)
         glEndList()
         lists
     }
+
+    /**
+     * Emits a quad with immediate-mode calls, which unlike [quickDrawRect]'s Tessellator path
+     * are recorded into a display list.
+     */
+    private fun drawDisplayListRect(x: Float, y: Float, x2: Float, y2: Float) {
+        glBegin(GL_QUADS)
+        glVertex2d(x2.toDouble(), y.toDouble())
+        glVertex2d(x.toDouble(), y.toDouble())
+        glVertex2d(x.toDouble(), y2.toDouble())
+        glVertex2d(x2.toDouble(), y2.toDouble())
+        glEnd()
+    }
+
     var deltaTime = 0
 
     private val frustrum = Frustum()
@@ -2117,26 +2131,7 @@ object RenderUtils : MinecraftInstance {
         glTranslated(posX, posY, posZ)
         glRotated(-mc.renderManager.playerViewY.toDouble(), 0.0, 1.0, 0.0)
         glScaled(-0.1, -0.1, 0.1)
-        glDisable(GL_DEPTH_TEST)
-        glEnable(GL_BLEND)
-        glDisable(GL_TEXTURE_2D)
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-        glDepthMask(true)
-        glColor(color)
-        glCallList(DISPLAY_LISTS_2D[0])
-        glColor(backgroundColor)
-        glCallList(DISPLAY_LISTS_2D[1])
-        glTranslated(0.0, 21 + -(entity.entityBoundingBox.maxY - entity.entityBoundingBox.minY) * 12, 0.0)
-        glColor(color)
-        glCallList(DISPLAY_LISTS_2D[2])
-        glColor(backgroundColor)
-        glCallList(DISPLAY_LISTS_2D[3])
-
-        // Stop render
-        glColor4f(1f, 1f, 1f, 1f)
-        glEnable(GL_DEPTH_TEST)
-        glEnable(GL_TEXTURE_2D)
-        glDisable(GL_BLEND)
+        draw2DBillboard(color, backgroundColor, 21 + -(entity.entityBoundingBox.maxY - entity.entityBoundingBox.minY) * 12)
         glPopMatrix()
     }
 
@@ -2147,6 +2142,12 @@ object RenderUtils : MinecraftInstance {
         glTranslated(x, y, z)
         glRotated(-renderManager.playerViewY.toDouble(), 0.0, 1.0, 0.0)
         glScaled(-0.1, -0.1, 0.1)
+        draw2DBillboard(color, backgroundColor, 9.0)
+        glPopMatrix()
+    }
+
+    /** Draws the cached 2D billboard lists under the caller's transform. */
+    private fun draw2DBillboard(color: Int, backgroundColor: Int, verticalOffset: Double) {
         glDisable(GL_DEPTH_TEST)
         glEnable(GL_BLEND)
         glDisable(GL_TEXTURE_2D)
@@ -2156,7 +2157,7 @@ object RenderUtils : MinecraftInstance {
         glCallList(DISPLAY_LISTS_2D[0])
         glColor(backgroundColor)
         glCallList(DISPLAY_LISTS_2D[1])
-        glTranslated(0.0, 9.0, 0.0)
+        glTranslated(0.0, verticalOffset, 0.0)
         glColor(color)
         glCallList(DISPLAY_LISTS_2D[2])
         glColor(backgroundColor)
@@ -2167,7 +2168,6 @@ object RenderUtils : MinecraftInstance {
         glEnable(GL_DEPTH_TEST)
         glEnable(GL_TEXTURE_2D)
         glDisable(GL_BLEND)
-        glPopMatrix()
     }
 
     @Deprecated("Use RenderText.renderNameTag", ReplaceWith("RenderText.renderNameTag(string, x, y, z)"))

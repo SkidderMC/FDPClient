@@ -1,6 +1,7 @@
 package net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.nlclickgui.tessellate
 
 import org.lwjgl.opengl.GL11
+import java.nio.Buffer
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -54,17 +55,17 @@ open class BasicTess internal constructor(capacity: Int) : Tessellation {
     override fun bind(): Tessellation {
         val dex = index * 6
         iBuffer.put(raw, 0, dex)
-        buffer.position(0)
-        buffer.limit(dex * 4)
+        (buffer as Buffer).position(0)
+        (buffer as Buffer).limit(dex * 4)
         if (color) {
-            buffer.position(12)
+            (buffer as Buffer).position(12)
             GL11.glColorPointer(4, true, 24, buffer)
         }
         if (texture) {
-            fBuffer.position(4)
+            (fBuffer as Buffer).position(4)
             GL11.glTexCoordPointer(2, 24, fBuffer)
         }
-        fBuffer.position(0)
+        (fBuffer as Buffer).position(0)
         GL11.glVertexPointer(3, 24, fBuffer)
         return this
     }
@@ -75,12 +76,12 @@ open class BasicTess internal constructor(capacity: Int) : Tessellation {
     }
 
     override fun unbind(): Tessellation {
-        iBuffer.position(0)
+        (iBuffer as Buffer).position(0)
         return this
     }
 
     override fun reset(): Tessellation {
-        iBuffer.clear()
+        (iBuffer as Buffer).clear()
         index = 0
         color = false
         texture = false
