@@ -56,6 +56,7 @@ import kotlin.math.min
  *
  * @author itsakc-me
  */
+@Suppress("TooManyFunctions")
 object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COMBAT_LEGIT) {
 
     private val mode                  by choices("Mode", arrayOf("Attack", "Damage", "LagTest", "LagFull", "Universal", "Lag2Ticks", "Blink"), "Damage")
@@ -419,39 +420,61 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
 
     private fun tickLag2(stack: ItemStack?) {
         when (lagPhase) {
-            0 -> {
-                val roll = nextInt(endExclusive = 100)
-                lag2Cycle = if (lag2TicksMode) {
-                    if (roll < 40) 3 else if (roll < 65) (if (lag2TicksNoX3) 6 else 4) else 2
-                } else {
-                    if (roll < 50) 4 else if (roll < 80) 5 else 3
-                }
-                lagHolding = true
-                lagQueue(C07PacketPlayerDigging(RELEASE_USE_ITEM, BlockPos.ORIGIN, EnumFacing.DOWN))
-                lagBlocking = false
-                lagC07Queued = true
-                lagPhase = 1
-            }
-
-            1 -> when (lag2Cycle) {
-                2 -> lagRelease(stack, 0)
-                3 -> lagRelease(stack, 2)
-                else -> lagPhase = 2
-            }
-
-            2 -> when (lag2Cycle) {
-                3 -> lagPhase = 0
-                6 -> lagRelease(stack, 0)
-                else -> lagRelease(stack, 3)
-            }
-
+            0 -> lag2OpenRound()
+            1 -> lag2TickHeld(stack)
+            2 -> lag2TickRelease(stack)
             3 -> lagPhase = if (lag2Cycle == 5) 4 else 0
-
             else -> lagPhase = 0
         }
     }
 
-   
+    /** Phase 0 of Lag2Ticks: roll this round's cycle length, queue the C07 and start holding. */
+    private fun lag2OpenRound() {
+        lag2Cycle = rollLag2Cycle()
+        lagHolding = true
+        lagQueue(C07PacketPlayerDigging(RELEASE_USE_ITEM, BlockPos.ORIGIN, EnumFacing.DOWN))
+        lagBlocking = false
+        lagC07Queued = true
+        lagPhase = 1
+    }
+
+    private fun rollLag2Cycle(): Int {
+        val roll = nextInt(endExclusive = 100)
+        return if (lag2TicksMode) {
+            if (roll < 40) 3 else if (roll < 65) (if (lag2TicksNoX3) 6 else 4) else 2
+        } else {
+            if (roll < 50) 4 else if (roll < 80) 5 else 3
+        }
+    }
+
+    /** Phase 1 of Lag2Ticks: the C07 is still queued, decide whether to release on this tick. */
+    private fun lag2TickHeld(stack: ItemStack?) {
+        when (lag2Cycle) {
+            2 -> lagRelease(stack, 0)
+            3 -> lagRelease(stack, 2)
+            else -> lagPhase = 2
+        }
+    }
+
+    /** Phase 2 of Lag2Ticks: release the C08 and pick the next phase. */
+    private fun lag2TickRelease(stack: ItemStack?) {
+        when (lag2Cycle) {
+            3 -> lagPhase = 0
+            6 -> lagRelease(stack, 0)
+            else -> lagRelease(stack, 3)
+        }
+    }
+
+    /**
+     * LagFull: the LagTest pacing with the C08 pushed later inside the round, so the server holds the
+     * block for most of the cycle. Every round opens like LagTest (re-open the queue, C07 at its
+     * head, nothing flushed yet) and the release tick is rolled per round:
+     *  - 35%  x C07 | x+1 C08 flush | x+2 idle | x+3 idle   (4 ticks, block held 3/4)
+     *  - 35%  x C07 | x+1 idle | x+2 C08 flush | x+3 idle   (4 ticks, block held 2/4)
+     *  - 30%  x C07 | x+1 C08 flush | x+2 idle              (3 ticks, block held 2/3)
+     * After the release the queue is closed (lagRelease flushed it), so the idle ticks' movement
+     * packets go out live until the next round re-opens the queue.
+     */
     private fun tickLagFull(stack: ItemStack?) {
         when (lagPhase) {
             0 -> {
@@ -493,6 +516,26 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
         }
     }
 
+    /**
+     * Blink: the packet-order variant of the probe. Every round opens the same way (re-blink, C07
+     * at the head of the queue) and only differs in where the C08 leaves:
+     *
+     *  - 30%  x C07 | x+1 empty, flush -> C08 -> C03        (two ticks)
+     *  - 20%  x C07 | x+1 queue C08 behind the held C03 | x+2 flush
+     *  - 50%  x C07 | x+1 empty, flush -> C08 -> C03 | x+2 idle
+     *
+     * The non-early branches keep x+1 out of the queue entirely: the burst is flushed first and the
+     * C08 is sent right after it, outside the blink buffer, so the tick's own C03 follows the C08
+     * instead of being held behind it. Wire order is `C07 -> C03(x) -> C08 -> C03(x+1)`, i.e. one
+     * tick of full-speed movement between the release and the block coming back up.
+     *
+     * The 20% branch does the opposite: the C08 is queued one tick before the flush, so the burst
+     * reads `C07 -> C03(x) -> C08 -> C03(x+1)` with the C08 as the last packet the queue hands
+     * over before x+1's own movement. The server releases the block, applies one tick of full-speed
+     * movement, raises the block again and only then consumes the slowed movement of x+1 - the
+     * unblocked span stays at a single tick, and every packet that follows the C08 is already the
+     * 0.2x one the server predicts.
+     */
     private fun tickBlink(stack: ItemStack?) {
         when (lagPhase) {
             0 -> {
@@ -518,7 +561,9 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
                     lagC07Queued = false
                     lagPhase = 2
                 } else {
-        
+                    // x+1 stays empty: flush the held burst, then raise the block outside the
+                    // queue. This tick's own C03 is sent afterwards and is already the 0.2x
+                    // movement the server predicts once it has read the C08.
                     lagFlush()
                     sendPacket(C08PacketPlayerBlockPlacement(stack), triggerEvent = false)
 
