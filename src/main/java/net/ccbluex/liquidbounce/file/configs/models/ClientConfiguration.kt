@@ -22,6 +22,9 @@ object ClientConfiguration : Configurable("ClientConfiguration"), MinecraftInsta
     var altsPrefix by text("AltsPrefix", "")
     // The game language can be overridden by the user. empty=default
     var overrideLanguage by text("OverrideLanguage","")
+    var updateNotifications by boolean("UpdateNotifications", true)
+    // Latest version the user dismissed; empty = none
+    var ignoredUpdateVersion by text("IgnoredUpdateVersion", "")
 
     fun updateClientWindow() {
         if (clientTitle) {

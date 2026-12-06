@@ -9,10 +9,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.ccbluex.liquidbounce.features.module.modules.client.HUDModule.guiColor
+import net.ccbluex.liquidbounce.file.FileManager
+import net.ccbluex.liquidbounce.file.configs.models.ClientConfiguration
 import net.ccbluex.liquidbounce.handler.api.ClientUpdate
 import net.ccbluex.liquidbounce.ui.font.AWTFontRenderer.Companion.assumeNonVolatile
 import net.ccbluex.liquidbounce.ui.font.Fonts
+import net.ccbluex.liquidbounce.utils.io.APIConnectorUtils
 import net.ccbluex.liquidbounce.utils.io.APIConnectorUtils.performAllChecksAsync
+import net.ccbluex.liquidbounce.utils.io.UpdateStatus
 import net.ccbluex.liquidbounce.utils.io.HttpClient
 import net.ccbluex.liquidbounce.utils.io.MiscUtils
 import net.ccbluex.liquidbounce.utils.io.get
@@ -35,6 +39,7 @@ class GuiUpdate : AbstractScreen() {
 
     private var latestReleaseText: String = "Last Oficial release: loading..."
     private var lastCommitText: String = "Last Beta: loading..."
+    private var latestGithubTag: String? = null
 
     override fun initGui() {
         val j = height / 4 + 24
@@ -141,9 +146,20 @@ class GuiUpdate : AbstractScreen() {
         }
     }
 
+    private fun ignoreCurrentUpdate() {
+        val version = UpdateStatus.normalize(APIConnectorUtils.latestVersion)
+            ?: UpdateStatus.normalize(latestGithubTag)
+            ?: return
+        ClientConfiguration.ignoredUpdateVersion = version
+        FileManager.saveConfig(FileManager.valuesConfig)
+    }
+
     override fun actionPerformed(button: GuiButton) {
         when (button.id) {
-            1 -> mc.displayGuiScreen(GuiMainMenu())
+            1 -> {
+                ignoreCurrentUpdate()
+                mc.displayGuiScreen(GuiMainMenu())
+            }
             2 -> MiscUtils.showURL("https://fdpinfo.github.io/download")
             3 -> {
                 isLoading = true
@@ -187,6 +203,7 @@ class GuiUpdate : AbstractScreen() {
 
             withContext(Dispatchers.Main) {
                 latestReleaseText = if (rel != null) {
+                    latestGithubTag = rel.tagName
                     "Last Oficial release: ${rel.tagName}"
                 } else {
                     "Last Oficial release: unavailable"
