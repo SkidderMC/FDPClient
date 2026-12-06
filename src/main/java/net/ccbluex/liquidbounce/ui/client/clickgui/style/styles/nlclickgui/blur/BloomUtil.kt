@@ -10,6 +10,7 @@ import org.lwjgl.BufferUtils
 import org.lwjgl.opengl.GL11
 import org.lwjgl.opengl.GL13
 import org.lwjgl.opengl.GL20
+import java.nio.Buffer
 import java.nio.FloatBuffer
 
 object BloomUtil {
@@ -28,7 +29,7 @@ object BloomUtil {
         for (i in 0..radius) {
             weightBuffer.put(calculateGaussianValue(i.toFloat(), radius.toFloat()))
         }
-        weightBuffer.rewind()
+        (weightBuffer as Buffer).rewind()
 
         RenderUtil.setAlphaLimit(0.0f)
 
