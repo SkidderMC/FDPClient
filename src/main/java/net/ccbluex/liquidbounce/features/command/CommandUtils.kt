@@ -9,6 +9,7 @@ import net.ccbluex.liquidbounce.utils.client.ClientUtils.LOGGER
 import net.ccbluex.liquidbounce.utils.client.MinecraftInstance.Companion.mc
 import net.ccbluex.liquidbounce.utils.client.chat
 import net.minecraft.client.entity.EntityPlayerSP
+import net.minecraft.client.gui.GuiScreen
 import net.minecraft.client.multiplayer.WorldClient
 
 /**
@@ -77,4 +78,17 @@ object CommandUtils {
      * True only when both world and player are present (i.e. actually in-game).
      */
     fun inGame(): Boolean = mc.thePlayer != null && mc.theWorld != null
+
+    /**
+     * Send [message] through the vanilla chat-screen path: Forge's ClientCommandHandler runs and
+     * the outgoing packet is sent. `addToChat` is false, so the payload is not added to the
+     * sent-message history and the chat input hook's prefix gate (which requires `addToChat`)
+     * cannot match it.
+     */
+    fun sendChat(message: String) {
+        // GuiScreen is abstract in 1.8.9, so the no-screen fallback needs a concrete subclass;
+        // sendChatMessage only reads the public mc field set here.
+        val screen = mc.currentScreen ?: object : GuiScreen() {}.also { it.mc = mc }
+        screen.sendChatMessage(message, false)
+    }
 }
