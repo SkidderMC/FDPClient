@@ -587,7 +587,11 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     override fun onDisable() {
         pauseTicks = 0
         mc.thePlayer?.speedInAir = 0.02F
-        mc.gameSettings.keyBindJump.pressed = GameSettings.isKeyDown(mc.gameSettings.keyBindJump)
+        if (mc.currentScreen == null) {
+            mc.gameSettings.keyBindJump.pressed = GameSettings.isKeyDown(mc.gameSettings.keyBindJump)
+        } else {
+            mc.gameSettings.keyBindJump.pressed = false
+        }
         if (wasTimer) {
             mc.timer.timerSpeed = 1f
             wasTimer = false
@@ -628,7 +632,9 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             refreshModeChoices()
         }
 
-        if (mode != "Intave") {
+        if (mc.currentScreen != null) {
+            mc.gameSettings.keyBindJump.pressed = false
+        } else if (mode != "Intave") {
             mc.gameSettings.keyBindJump.pressed = GameSettings.isKeyDown(mc.gameSettings.keyBindJump)
         }
 
@@ -818,7 +824,7 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
 
             "intave" -> {
                 if (mc.currentScreen != null) {
-                    mc.gameSettings.keyBindJump.pressed = GameSettings.isKeyDown(mc.gameSettings.keyBindJump)
+                    mc.gameSettings.keyBindJump.pressed = false
                     return@handler
                 }
 
