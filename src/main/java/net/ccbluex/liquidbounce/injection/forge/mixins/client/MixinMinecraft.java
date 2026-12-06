@@ -8,6 +8,7 @@ package net.ccbluex.liquidbounce.injection.forge.mixins.client;
 import net.ccbluex.liquidbounce.FDPClient;
 import net.ccbluex.liquidbounce.injection.lunar.LunarRuntime;
 import net.ccbluex.liquidbounce.injection.lunar.ForgeCompat;
+import net.ccbluex.liquidbounce.features.module.modules.combat.AutoBlock;
 import net.ccbluex.liquidbounce.features.module.modules.combat.HitSelect;
 import net.ccbluex.liquidbounce.features.module.modules.combat.NoMissCooldown;
 import net.ccbluex.liquidbounce.features.module.modules.combat.TickBase;
@@ -251,6 +252,25 @@ public abstract class MixinMinecraft {
     @Inject(method = "displayCrashReport", at = @At(value = "INVOKE", target = "Lnet/minecraftforge/fml/common/FMLCommonHandler;instance()Lnet/minecraftforge/fml/common/FMLCommonHandler;", remap = false))
     private void injectDisplayCrashReport(CrashReport crashReport, CallbackInfo callbackInfo) {
         MiscUtils.showErrorPopup(crashReport.getCrashCause(), "Game crashed! ", MiscUtils.generateCrashInfo());
+    }
+
+    /**
+     * 1.8.9 只在 isUsingItem 为 false 的分支里处理 keyBindAttack 的按下，真举着剑格挡时那次按下
+     * 会被空 while 直接吃掉，左键就完全打不出去。AutoBlock 拿右键只当"模块跑不跑"的开关，不该
+     * 顺带锁住攻击：这一 tick 让它走普通分支，按下交给原版 clickMouse。右键一松开条件立刻不成立，
+     * onStoppedUsingItem 照常执行，格挡不会残留。
+     */
+    @Redirect(method = "runTick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/entity/EntityPlayerSP;isUsingItem()Z", ordinal = 0))
+    private boolean allowAttackWhileBlocking(EntityPlayerSP player) {
+        if (player.isUsingItem()
+                && player.isBlocking()
+                && GameSettings.isKeyDown(gameSettings.keyBindAttack)
+                && GameSettings.isKeyDown(gameSettings.keyBindUseItem)
+                && AutoBlock.INSTANCE.handleEvents()) {
+            return false;
+        }
+
+        return player.isUsingItem();
     }
 
     @Inject(method = "clickMouse", at = @At("HEAD"), cancellable = true)
