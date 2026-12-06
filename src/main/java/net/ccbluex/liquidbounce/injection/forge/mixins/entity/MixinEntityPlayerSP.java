@@ -6,6 +6,7 @@
 package net.ccbluex.liquidbounce.injection.forge.mixins.entity;
 
 import net.ccbluex.liquidbounce.event.*;
+import net.ccbluex.liquidbounce.features.module.modules.combat.AutoBlock;
 import net.ccbluex.liquidbounce.features.module.modules.combat.KillAura;
 import net.ccbluex.liquidbounce.features.module.modules.exploit.AntiHunger;
 import net.ccbluex.liquidbounce.features.module.modules.exploit.Disabler;
@@ -398,7 +399,7 @@ public abstract class MixinEntityPlayerSP extends MixinAbstractClientPlayer impl
         final NoSlow noSlow = NoSlow.INSTANCE;
         final KillAura killAura = KillAura.INSTANCE;
 
-        boolean isUsingItem = getHeldItem() != null && (isUsingItem() || (getHeldItem().getItem() instanceof ItemSword && killAura.getBlockStatus()) || NoSlow.INSTANCE.isUNCPBlocking());
+        boolean isUsingItem = getHeldItem() != null && (isUsingItem() || (getHeldItem().getItem() instanceof ItemSword && (killAura.getBlockStatus() || AutoBlock.INSTANCE.getLagBlocking())) || NoSlow.INSTANCE.isUNCPBlocking());
 
         if (isUsingItem && !isRiding()) {
             final SlowDownEvent slowDownEvent = new SlowDownEvent(0.2F, 0.2F);
@@ -721,109 +722,4 @@ public abstract class MixinEntityPlayerSP extends MixinAbstractClientPlayer impl
             if (block1.getMaterial() == Material.air) {
                 Block block = worldObj.getBlockState(blockpos.down()).getBlock();
 
-                if (block instanceof BlockFence || block instanceof BlockWall || block instanceof BlockFenceGate) {
-                    block1 = block;
-                    blockpos = blockpos.down();
-                }
-            }
-
-            updateFallState(y, onGround, block1, blockpos);
-
-            if (d3 != x) {
-                motionX = 0;
-            }
-
-            if (d5 != z) {
-                motionZ = 0;
-            }
-
-            if (d4 != y) {
-                //noinspection ConstantConditions
-                block1.onLanded(worldObj, (Entity) (Object) this);
-            }
-
-            if (canTriggerWalking() && !flag && ridingEntity == null) {
-                double d12 = posX - d0;
-                double d13 = posY - d1;
-                double d14 = posZ - d2;
-
-                if (block1 != Blocks.ladder) {
-                    d13 = 0;
-                }
-
-                if (onGround) {
-                    //noinspection ConstantConditions
-                    block1.onEntityCollidedWithBlock(worldObj, blockpos, (Entity) (Object) this);
-                }
-
-                distanceWalkedModified = (float) (distanceWalkedModified + MathHelper.sqrt_double(d12 * d12 + d14 * d14) * 0.6);
-                distanceWalkedOnStepModified = (float) (distanceWalkedOnStepModified + MathHelper.sqrt_double(d12 * d12 + d13 * d13 + d14 * d14) * 0.6);
-
-                if (distanceWalkedOnStepModified > (float) getNextStepDistance() && block1.getMaterial() != Material.air) {
-                    setNextStepDistance((int) distanceWalkedOnStepModified + 1);
-
-                    if (isInWater()) {
-                        float f = MathHelper.sqrt_double(motionX * motionX * 0.20000000298023224 + motionY * motionY + motionZ * motionZ * 0.20000000298023224) * 0.35F;
-
-                        if (f > 1f) {
-                            f = 1f;
-                        }
-
-                        playSound(getSwimSound(), f, 1f + (rand.nextFloat() - rand.nextFloat()) * 0.4F);
-                    }
-
-                    playStepSound(blockpos, block1);
-                }
-            }
-
-            try {
-                doBlockCollisions();
-            } catch (Throwable throwable) {
-                CrashReport crashreport = CrashReport.makeCrashReport(throwable, "Checking entity block collision");
-                CrashReportCategory crashreportcategory = crashreport.makeCategory("Entity being checked for collision");
-                addEntityCrashInfo(crashreportcategory);
-                throw new ReportedException(crashreport);
-            }
-
-            boolean flag2 = isWet();
-
-            if (worldObj.isFlammableWithin(getEntityBoundingBox().contract(0.001, 0.001, 0.001))) {
-                dealFireDamage(1);
-
-                if (!flag2) {
-                    setFire(getFire() + 1);
-
-                    if (getFire() == 0) {
-                        setFire(8);
-                    }
-                }
-            } else if (getFire() <= 0) {
-                setFire(-fireResistance);
-            }
-
-            if (flag2 && getFire() > 0) {
-                playSound("random.fizz", 0.7F, 1.6F + (rand.nextFloat() - rand.nextFloat()) * 0.4F);
-                setFire(-fireResistance);
-            }
-
-            worldObj.theProfiler.endSection();
-        }
-    }
-
-    @Inject(method = "onUpdate", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/entity/AbstractClientPlayer;onUpdate()V", shift = At.Shift.BEFORE, ordinal = 0), cancellable = true)
-    private void preTickEvent(CallbackInfo ci) {
-        final PlayerTickEvent tickEvent = new PlayerTickEvent(EventState.PRE);
-        EventManager.INSTANCE.call(tickEvent);
-
-        if (tickEvent.isCancelled()) {
-            EventManager.INSTANCE.call(RotationUpdateEvent.INSTANCE);
-            ci.cancel();
-        }
-    }
-
-    @Inject(method = "onUpdate", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/entity/AbstractClientPlayer;onUpdate()V", shift = At.Shift.AFTER, ordinal = 0))
-    private void postTickEvent(CallbackInfo ci) {
-        final PlayerTickEvent tickEvent = new PlayerTickEvent(EventState.POST);
-        EventManager.INSTANCE.call(tickEvent);
-    }
-}
+                if (block instanceof BlockFence || block instanceof BlockWall || block instanceof Bloc
