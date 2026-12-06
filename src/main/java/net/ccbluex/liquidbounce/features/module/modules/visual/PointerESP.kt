@@ -56,7 +56,7 @@ object PointerESP : Module("PointerESP", Category.VISUAL, Category.SubCategory.R
     }
         .describe("Maximum distance at which pointers are drawn.")
 
-    private var maxRenderDistanceSq = 0.0
+    private var maxRenderDistanceSq: Double = maxRenderDistance.toDouble().pow(2.0)
         set(value) {
             field = if (value <= 0.0) maxRenderDistance.toDouble().pow(2.0) else value
         }
