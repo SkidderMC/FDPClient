@@ -8,11 +8,13 @@ package net.ccbluex.liquidbounce.injection.forge.mixins.client;
 import net.ccbluex.liquidbounce.FDPClient;
 import net.ccbluex.liquidbounce.injection.lunar.LunarRuntime;
 import net.ccbluex.liquidbounce.injection.lunar.ForgeCompat;
+import net.ccbluex.liquidbounce.features.module.modules.combat.AutoBlock;
 import net.ccbluex.liquidbounce.features.module.modules.combat.HitSelect;
 import net.ccbluex.liquidbounce.features.module.modules.combat.NoMissCooldown;
 import net.ccbluex.liquidbounce.features.module.modules.combat.TickBase;
 import net.ccbluex.liquidbounce.features.module.modules.other.FastPlace;
 import net.ccbluex.liquidbounce.file.configs.models.ClientConfiguration;
+import net.ccbluex.liquidbounce.handler.api.ClientUpdate;
 import net.ccbluex.liquidbounce.event.*;
 import net.ccbluex.liquidbounce.features.module.modules.combat.AutoClicker;
 import net.ccbluex.liquidbounce.features.module.modules.exploit.AbortBreaking;
@@ -20,6 +22,7 @@ import net.ccbluex.liquidbounce.features.module.modules.exploit.MultiActions;
 import net.ccbluex.liquidbounce.injection.forge.SplashProgressLock;
 import net.ccbluex.liquidbounce.ui.client.gui.GuiMainMenu;
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.nextgen.NextGenVirtualScreenRouter;
+import net.ccbluex.liquidbounce.ui.client.gui.GuiUpdate;
 import net.ccbluex.liquidbounce.utils.attack.CPSCounter;
 import net.ccbluex.liquidbounce.utils.client.ClientUtils;
 import net.ccbluex.liquidbounce.utils.inventory.SilentHotbar;
@@ -146,6 +149,13 @@ public abstract class MixinMinecraft {
         }
     }
 
+    @Inject(method = "startGame", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;displayGuiScreen(Lnet/minecraft/client/gui/GuiScreen;)V", shift = At.Shift.AFTER))
+    private void afterMainScreen(CallbackInfo callbackInfo) {
+        if (ClientUpdate.INSTANCE.hasUpdate()) {
+            displayGuiScreen(new GuiUpdate());
+        }
+    }
+
     @Inject(method = "createDisplay", at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/Display;setTitle(Ljava/lang/String;)V", shift = At.Shift.AFTER, remap = false))
     private void createDisplay(CallbackInfo callbackInfo) {
         if (ClientConfiguration.INSTANCE.getClientTitle()) {
@@ -251,6 +261,25 @@ public abstract class MixinMinecraft {
     @Inject(method = "displayCrashReport", at = @At(value = "INVOKE", target = "Lnet/minecraftforge/fml/common/FMLCommonHandler;instance()Lnet/minecraftforge/fml/common/FMLCommonHandler;", remap = false))
     private void injectDisplayCrashReport(CrashReport crashReport, CallbackInfo callbackInfo) {
         MiscUtils.showErrorPopup(crashReport.getCrashCause(), "Game crashed! ", MiscUtils.generateCrashInfo());
+    }
+
+    /**
+     * 1.8.9 只在 isUsingItem 为 false 的分支里处理 keyBindAttack 的按下，真举着剑格挡时那次按下
+     * 会被空 while 直接吃掉，左键就完全打不出去。AutoBlock 拿右键只当"模块跑不跑"的开关，不该
+     * 顺带锁住攻击：这一 tick 让它走普通分支，按下交给原版 clickMouse。右键一松开条件立刻不成立，
+     * onStoppedUsingItem 照常执行，格挡不会残留。
+     */
+    @Redirect(method = "runTick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/entity/EntityPlayerSP;isUsingItem()Z", ordinal = 0))
+    private boolean allowAttackWhileBlocking(EntityPlayerSP player) {
+        if (player.isUsingItem()
+                && player.isBlocking()
+                && GameSettings.isKeyDown(gameSettings.keyBindAttack)
+                && GameSettings.isKeyDown(gameSettings.keyBindUseItem)
+                && AutoBlock.INSTANCE.handleEvents()) {
+            return false;
+        }
+
+        return player.isUsingItem();
     }
 
     @Inject(method = "clickMouse", at = @At("HEAD"), cancellable = true)
