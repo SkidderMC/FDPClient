@@ -29,6 +29,12 @@ object APIConnectorUtils {
     var isLatest: Boolean = false
         private set
     @Volatile
+    var statusChecked: Boolean = false
+        private set
+    @Volatile
+    var latestVersion: String = ""
+        private set
+    @Volatile
     var discord: String = ""
         private set
     @Volatile
@@ -125,20 +131,28 @@ object APIConnectorUtils {
      */
     suspend fun checkStatusAsync() = withContext(Dispatchers.IO) {
         try {
-            val details = HttpClient.get(URLRegistryUtils.STATUS).use { response ->
+            val body = HttpClient.get(URLRegistryUtils.STATUS).use { response ->
                 if (response.code != 200) throw IOException("Failed to fetch status: HTTP ${response.code}")
-                response.body.string().split("///")
+                response.body.string()
             }
+            val details = body.split("///")
             require(details.size >= 6) { "Incomplete status data received." }
+            val remoteVersion = UpdateStatus.parseLatestVersion(body)
+                ?: throw IOException("Incomplete status data received.")
             appClientID = details[0]
             appClientSecret = details[1]
             discordApp = details[2]
             discord = details[4]
-            isLatest = details[5] == FDPClient.clientVersionText
+            latestVersion = remoteVersion
+            isLatest = UpdateStatus.sameVersion(remoteVersion, FDPClient.clientVersionText)
+            statusChecked = true
             canConnect = true
-            LOGGER.info("API status checked successfully. Is Latest: $isLatest")
+            LOGGER.info("API status checked successfully. Is Latest: $isLatest (latest: $remoteVersion)")
         } catch (e: Exception) {
             canConnect = false
+            statusChecked = false
+            latestVersion = ""
+            isLatest = false
             LOGGER.error("Failed to verify API status.", e)
         }
     }

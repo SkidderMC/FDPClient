@@ -14,6 +14,7 @@ import net.ccbluex.liquidbounce.FDPClient.CLIENT_NAME
 import net.ccbluex.liquidbounce.FDPClient.CLIENT_WEBSITE
 import net.ccbluex.liquidbounce.FDPClient.clientVersionText
 import net.ccbluex.liquidbounce.file.FileManager
+import net.ccbluex.liquidbounce.file.configs.models.ClientConfiguration
 import net.ccbluex.liquidbounce.handler.api.ClientUpdate
 import net.ccbluex.liquidbounce.ui.client.altmanager.GuiAltManager
 import net.ccbluex.liquidbounce.ui.client.clickgui.ClickGui
@@ -28,7 +29,10 @@ import net.ccbluex.liquidbounce.utils.io.APIConnectorUtils.bugs
 import net.ccbluex.liquidbounce.utils.io.APIConnectorUtils.canConnect
 import net.ccbluex.liquidbounce.utils.io.APIConnectorUtils.changelogs
 import net.ccbluex.liquidbounce.utils.io.APIConnectorUtils.isLatest
+import net.ccbluex.liquidbounce.utils.io.APIConnectorUtils.latestVersion
+import net.ccbluex.liquidbounce.utils.io.APIConnectorUtils.statusChecked
 import net.ccbluex.liquidbounce.utils.io.HttpClient
+import net.ccbluex.liquidbounce.utils.io.UpdateStatus
 import net.ccbluex.liquidbounce.utils.io.MiscUtils
 import net.ccbluex.liquidbounce.utils.io.get
 import net.ccbluex.liquidbounce.utils.io.jsonBody
@@ -78,6 +82,10 @@ data class GithubRelease(
  * screen's font base (fontSemibold / fontRegular). Everything the legacy menu exposed is preserved.
  */
 class GuiMainMenu : AbstractScreen(), GuiYesNoCallback {
+
+    private companion object {
+        private var githubUpdateChecked = false
+    }
 
     private var popup: PopupScreen? = null
     private var popupOnce = false
@@ -623,10 +631,10 @@ class GuiMainMenu : AbstractScreen(), GuiYesNoCallback {
         val sty = y + 30f
         stx = drawStatusPill(if (online) "API Online" else "API Offline", stx, sty,
             if (online) Color(74, 200, 110) else Color(224, 78, 78), Color(214, 218, 226).rgb) + 6f
-        val latest = canConnect && isLatest
+        val latest = statusChecked && isLatest
         val buildLabel = when {
-            canConnect && isLatest -> "Latest"
-            !canConnect -> "API Dead"
+            !statusChecked -> if (canConnect) "Unknown" else "API Dead"
+            isLatest -> "Latest"
             else -> "Outdated"
         }
         drawStatusPill(buildLabel, stx, sty, null, (if (latest) Color(96, 220, 130) else Color(236, 176, 80)).rgb)
@@ -883,10 +891,29 @@ class GuiMainMenu : AbstractScreen(), GuiYesNoCallback {
     }
 
     private fun checkGithubUpdate() {
+        if (githubUpdateChecked || !ClientConfiguration.updateNotifications) return
+        githubUpdateChecked = true
+
         screenScope.launch(Dispatchers.IO) {
-            val githubRelease = fetchLatestGithubRelease()
-            if (githubRelease != null && githubRelease.tagName != clientVersionText) {
-                withContext(Dispatchers.Main) {
+            val githubRelease = fetchLatestGithubRelease() ?: return@launch
+            val tag = UpdateStatus.normalize(githubRelease.tagName) ?: return@launch
+
+            withContext(Dispatchers.Main) {
+                // The status popup is the single automatic prompt; do not double-prompt.
+                val statusPromptPending = UpdateStatus.shouldPrompt(
+                    ClientConfiguration.updateNotifications,
+                    statusChecked,
+                    latestVersion,
+                    clientVersionText,
+                    ClientConfiguration.ignoredUpdateVersion
+                )
+                val githubUpdateAvailable = UpdateStatus.isUpdateAvailable(
+                    tag,
+                    clientVersionText,
+                    ClientConfiguration.ignoredUpdateVersion,
+                    ClientConfiguration.updateNotifications
+                )
+                if (popup == null && !statusPromptPending && githubUpdateAvailable) {
                     showUpdatePopup(githubRelease)
                 }
             }
@@ -924,6 +951,7 @@ class GuiMainMenu : AbstractScreen(), GuiYesNoCallback {
                 """.trimIndent()
             )
             button("§aDownload") { MiscUtils.showURL(githubRelease.htmlUrl) }
+            button("§eIgnore version") { ignoreUpdate(githubRelease.tagName) }
             onClose { popup = null }
         }
     }
@@ -963,19 +991,36 @@ class GuiMainMenu : AbstractScreen(), GuiYesNoCallback {
     }
 
     private fun checkOutdatedVersionPopup() {
-        if (!isLatest && canConnect) {
-            popup = PopupScreen {
-                title("§bNew Update Available!")
-                message(
-                    """
-                    §eYou are using an outdated version of $CLIENT_NAME.
-                    Please update to the latest version to enjoy new features and improvements.
-                    """.trimIndent()
-                )
-                button("§aDownload Update") { MiscUtils.showURL("https://github.com/SkidderMC/FDPClient/releases/latest") }
-                onClose { popup = null }
-            }
+        if (!UpdateStatus.shouldPrompt(
+                ClientConfiguration.updateNotifications,
+                statusChecked,
+                latestVersion,
+                clientVersionText,
+                ClientConfiguration.ignoredUpdateVersion
+            )
+        ) return
+
+        val latest = UpdateStatus.normalize(latestVersion) ?: return
+        popup = PopupScreen {
+            title("§bNew Update Available!")
+            message(
+                """
+                §eYou are using an outdated version of $CLIENT_NAME.
+                §7Latest version: §f$latest
+
+                Please update to the latest version to enjoy new features and improvements.
+                """.trimIndent()
+            )
+            button("§aDownload Update") { MiscUtils.showURL("https://github.com/SkidderMC/FDPClient/releases/latest") }
+            button("§eIgnore version") { ignoreUpdate(latest) }
+            onClose { popup = null }
         }
+    }
+
+    private fun ignoreUpdate(version: String?) {
+        val canonical = UpdateStatus.normalize(version) ?: return
+        ClientConfiguration.ignoredUpdateVersion = canonical
+        FileManager.saveConfig(FileManager.valuesConfig)
     }
 
     override fun handleMouseInput() {

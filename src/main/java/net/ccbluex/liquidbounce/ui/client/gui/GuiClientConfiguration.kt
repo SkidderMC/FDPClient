@@ -52,6 +52,7 @@ class GuiClientConfiguration(val prevGui: GuiScreen) : AbstractScreen() {
     private lateinit var altsSlider: ClientSlider
 
     private lateinit var titleButton: GuiButton
+    private lateinit var updateNotificationsButton: GuiButton
 
     private lateinit var altPrefixField: GuiTextField
 
@@ -124,8 +125,10 @@ class GuiClientConfiguration(val prevGui: GuiScreen) : AbstractScreen() {
         altPrefixField = GuiTextField(2, Fonts.fontSemibold35, width / 2 - 100, height / 4 + 260 + 25, 200, 20)
         altPrefixField.maxStringLength = 16
 
-        // Back button
-        +GuiButton(8, width / 2 - 100, height / 4 + 25 + 25 + 25 * 11, "Back")
+        // Back and update notification buttons
+        val backY = height / 4 + 25 + 25 + 25 * 11
+        +GuiButton(8, width / 2 - 100, backY, 98, 20, "Back")
+        updateNotificationsButton = +GuiButton(9, width / 2 + 2, backY, 98, 20, "Updates (${if (ClientConfiguration.updateNotifications) "On" else "Off"})")
     }
 
     override fun actionPerformed(button: GuiButton) {
@@ -199,6 +202,12 @@ class GuiClientConfiguration(val prevGui: GuiScreen) : AbstractScreen() {
                 background = null
                 if (backgroundImageFile.exists()) backgroundImageFile.deleteRecursively()
                 if (backgroundShaderFile.exists()) backgroundShaderFile.deleteRecursively()
+            }
+
+            9 -> {
+                ClientConfiguration.updateNotifications = !ClientConfiguration.updateNotifications
+                updateNotificationsButton.displayString =
+                    "Updates (${if (ClientConfiguration.updateNotifications) "On" else "Off"})"
             }
 
             7 -> {
