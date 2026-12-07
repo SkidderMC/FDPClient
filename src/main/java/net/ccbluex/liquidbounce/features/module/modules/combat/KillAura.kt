@@ -188,6 +188,8 @@ object KillAura : Module("KillAura", Category.COMBAT, Category.SubCategory.COMBA
 
     private val postRotationAttack by boolean("PostRotationAttack", false)
         .describe("Attack only after the rotation reaches the target.")
+    private val attackRotationMode by choices("AttackRotation", arrayOf("Sent", "Pending"), "Sent")
+        .describe("Rotation used for the attack ray: Sent = the last rotation the server received; Pending = this tick's aim.")
     private val noScaffold by boolean("NoScaffold", false)
         .describe("Disable the aura while Scaffold is on.")
     private val noFly by boolean("NoFly", false)
@@ -789,7 +791,7 @@ object KillAura : Module("KillAura", Category.COMBAT, Category.SubCategory.COMBA
         // Check if enemy is not hittable
         if (!hittable && options.rotationsActive) {
             if (swing && failSwing) {
-                val rotation = currentRotation ?: player.rotation
+                val rotation = attackRotation
 
                 // Can humans keep click consistency when performing massive rotation changes?
                 // (10-30 rotation difference/doing large mouse movements for example)
@@ -1160,6 +1162,12 @@ private fun willExitRange(ticks: Double): Boolean {
     return futureDist > getRange(currentTarget).toDouble()
 }
 
+private val attackRotation: Rotation
+    get() {
+        if (attackRotationMode == "Sent") return RotationUtils.actualServerRotation
+        return currentRotation ?: mc.thePlayer?.rotation ?: Rotation(0f, 0f)
+    }
+
 private fun updateHittable() {
     val player = mc.thePlayer ?: return
     val target = this.target ?: run {
@@ -1180,7 +1188,7 @@ private fun updateHittable() {
     }
     
     val eyes = player.eyes
-    val rotation = currentRotation ?: player.rotation
+    val rotation = attackRotation
     val lookVec = getVectorForRotation(rotation)
     val distance = player.getDistanceToEntityBox(target)
     
