@@ -162,7 +162,9 @@ object Sprint : Module("Sprint", Category.MOVEMENT, Category.SubCategory.MOVEMEN
             return true
         }
 
-        if (player.isCollidedHorizontally) {
+        // A ladder never benefits from sprint: horizontal motion is clamped to 0.15, and the sprinting
+        // attribute would otherwise flip Player.jumpMovementFactor between ticks.
+        if (player.isCollidedHorizontally || player.isOnLadder) {
             return true
         }
 
