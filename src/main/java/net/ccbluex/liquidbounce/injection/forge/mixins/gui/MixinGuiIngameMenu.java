@@ -45,7 +45,7 @@ public abstract class MixinGuiIngameMenu extends MixinGuiScreen {
         }
 
         if (button.id == 1068) {
-            mc.displayGuiScreen(new net.ccbluex.liquidbounce.ui.client.gui.multiplayer.GuiServerSelect(new net.ccbluex.liquidbounce.ui.client.gui.GuiMainMenu()));
+            mc.displayGuiScreen(net.ccbluex.liquidbounce.utils.client.LunarCompat.serverList());
         }
     }
 }

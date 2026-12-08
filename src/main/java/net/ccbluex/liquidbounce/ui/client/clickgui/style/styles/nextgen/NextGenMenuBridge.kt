@@ -18,8 +18,7 @@ import net.ccbluex.liquidbounce.event.EventManager
 import net.ccbluex.liquidbounce.event.SessionUpdateEvent
 import net.ccbluex.liquidbounce.file.FileManager
 import net.ccbluex.liquidbounce.ui.client.altmanager.GuiAltManager
-import net.ccbluex.liquidbounce.ui.client.gui.GuiMainMenu
-import net.ccbluex.liquidbounce.ui.client.gui.multiplayer.GuiServerSelect
+import net.ccbluex.liquidbounce.utils.client.LunarCompat
 import net.ccbluex.liquidbounce.utils.client.MinecraftInstance
 import net.ccbluex.liquidbounce.utils.client.ServerUtils
 import net.ccbluex.liquidbounce.utils.io.MiscUtils
@@ -51,8 +50,8 @@ object NextGenMenuBridge : MinecraftInstance {
             "title", "multiplayer", "singleplayer", "altmanager", "proxymanager", "clickgui", "inventory", "browser" ->
                 NextGenVirtualScreenRouter.openRoute(name)
             "multiplayer_realms" -> NextGenVirtualScreenRouter.openRoute("multiplayer")
-            "options" -> onClientThread { displayNative(GuiOptions(GuiMainMenu(), mc.gameSettings)) }
-            "create_world" -> onClientThread { displayNative(GuiCreateWorld(GuiSelectWorld(GuiMainMenu()))) }
+            "options" -> onClientThread { displayNative(GuiOptions(LunarCompat.mainMenu(), mc.gameSettings)) }
+            "create_world" -> onClientThread { displayNative(GuiCreateWorld(GuiSelectWorld(LunarCompat.mainMenu()))) }
             else -> Unit
         }
     }
@@ -94,7 +93,7 @@ object NextGenMenuBridge : MinecraftInstance {
         val address = body.string("address")?.trim()?.takeIf(String::isNotEmpty) ?: return
         val data = ServerData(address, address, false)
         ServerUtils.serverData = data
-        onClientThread { mc.displayGuiScreen(GuiConnecting(GuiServerSelect(GuiMainMenu()), mc, data)) }
+        onClientThread { mc.displayGuiScreen(GuiConnecting(LunarCompat.serverList(), mc, data)) }
     }
 
     fun addServer(body: String) = editServerList { list ->
@@ -235,7 +234,7 @@ object NextGenMenuBridge : MinecraftInstance {
 
     fun editWorld(body: String) {
         val name = body.string("name") ?: return
-        onClientThread { displayNative(GuiRenameWorld(GuiSelectWorld(GuiMainMenu()), name)) }
+        onClientThread { displayNative(GuiRenameWorld(GuiSelectWorld(LunarCompat.mainMenu()), name)) }
     }
 
     fun removeWorld(body: String) {
@@ -248,7 +247,7 @@ object NextGenMenuBridge : MinecraftInstance {
 
     fun emptyProxies() = JsonArray()
 
-    fun openNativeAltManager() = onClientThread { displayNative(GuiAltManager(GuiMainMenu())) }
+    fun openNativeAltManager() = onClientThread { displayNative(GuiAltManager(LunarCompat.mainMenu() ?: LunarCompat.serverList())) }
 
     fun rejectProxyOperation() {
         UiEventSocket.publish("proxyCheckResult", JsonObject().apply {

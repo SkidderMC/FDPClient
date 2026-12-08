@@ -14,6 +14,7 @@ import net.ccbluex.liquidbounce.file.configs.models.ClientConfiguration
 import net.ccbluex.liquidbounce.handler.api.ClientUpdate
 import net.ccbluex.liquidbounce.ui.font.AWTFontRenderer.Companion.assumeNonVolatile
 import net.ccbluex.liquidbounce.ui.font.Fonts
+import net.ccbluex.liquidbounce.utils.client.LunarCompat
 import net.ccbluex.liquidbounce.utils.io.APIConnectorUtils
 import net.ccbluex.liquidbounce.utils.io.APIConnectorUtils.performAllChecksAsync
 import net.ccbluex.liquidbounce.utils.io.UpdateStatus
@@ -158,7 +159,7 @@ class GuiUpdate : AbstractScreen() {
         when (button.id) {
             1 -> {
                 ignoreCurrentUpdate()
-                mc.displayGuiScreen(GuiMainMenu())
+                mc.displayGuiScreen(LunarCompat.mainMenu())
             }
             2 -> MiscUtils.showURL("https://fdpinfo.github.io/download")
             3 -> {

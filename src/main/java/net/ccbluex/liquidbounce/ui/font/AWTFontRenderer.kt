@@ -129,7 +129,12 @@ class AWTFontRenderer(
      * - If the size exceeds [MAX_CACHED_STRINGS], we remove the eldest entry.
      * - If an entry hasn't been used for 30s, we remove it.
      */
-    private val cachedStringFonts = LruCache<String, CachedFont>(MAX_CACHED_STRINGS)
+    private val cachedStringFonts = LruCache<String, CachedFont>(MAX_CACHED_STRINGS) { evicted ->
+        if (!evicted.deleted) {
+            glDeleteLists(evicted.displayList, 1)
+            evicted.deleted = true
+        }
+    }
 
     /**
      * We don't do GC for the cached widths because they are constant for each string

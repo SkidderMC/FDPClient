@@ -52,6 +52,7 @@ object FailedScaffold : Module("FailedScaffold", Category.PLAYER, Category.SubCa
 
     init {
         moveValues(rotationGroup, "YawSpeed", "PitchSpeed", "Strafe", "PredictTicks")
+        rotationOptions.nestInto(rotationGroup)
         moveValues(movementGroup, "Sneak", "SneakSlowDown", "SameY", "AutoJump", "TellyBridge")
         addValue(rotationGroup)
         addValue(movementGroup)

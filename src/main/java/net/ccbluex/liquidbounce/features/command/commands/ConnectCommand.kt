@@ -7,7 +7,7 @@ package net.ccbluex.liquidbounce.features.command.commands
 
 import net.ccbluex.liquidbounce.features.command.Command
 import net.ccbluex.liquidbounce.features.command.TabCompleteUtils
-import net.ccbluex.liquidbounce.ui.client.gui.GuiMainMenu
+import net.ccbluex.liquidbounce.utils.client.LunarCompat
 import net.minecraft.client.multiplayer.GuiConnecting
 import net.minecraft.client.multiplayer.ServerData
 
@@ -21,7 +21,7 @@ object ConnectCommand : Command("connect") {
             3 -> {
                 if (args[2].equals("silent", true)) {
                     chat("Connecting to §a§l${args[1]} §7(Silent mode)")
-                    mc.displayGuiScreen(GuiConnecting(net.ccbluex.liquidbounce.ui.client.gui.multiplayer.GuiServerSelect(GuiMainMenu()), mc, ServerData("", args[1], false)))
+                    mc.displayGuiScreen(GuiConnecting(LunarCompat.serverList(), mc, ServerData("", args[1], false)))
                 } else {
                     chatSyntax("connect <ip:port> (silent)")
                 }
@@ -31,7 +31,7 @@ object ConnectCommand : Command("connect") {
             2 -> {
                 chat("Connecting to §a§l${args[1]}")
                 mc.theWorld?.sendQuittingDisconnectingPacket()
-                mc.displayGuiScreen(GuiConnecting(net.ccbluex.liquidbounce.ui.client.gui.multiplayer.GuiServerSelect(GuiMainMenu()), mc, ServerData("", args[1], false)))
+                mc.displayGuiScreen(GuiConnecting(LunarCompat.serverList(), mc, ServerData("", args[1], false)))
             }
 
             else -> chatSyntax("connect <ip:port> (silent)")

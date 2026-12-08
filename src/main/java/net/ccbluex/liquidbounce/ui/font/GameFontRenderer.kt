@@ -187,8 +187,8 @@ class GameFontRenderer(
         }
 
         // Basic blend
-        glEnable(GL_BLEND)
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+        enableBlend()
+        blendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 
         // NameProtect modifies text (like hiding the player's name)
         val currentText = NameProtect.handleTextMessage(text)
@@ -207,7 +207,7 @@ class GameFontRenderer(
             drawText(currentText, x + 1f, baseY + 1f, shadowColor, ignoreColor = true)
         }
 
-        glDisable(GL_BLEND)
+        disableBlend()
 
         // Then real text with optional rainbow or gradient
         val rainbowActive = RainbowFontShader.isInUse

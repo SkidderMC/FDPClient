@@ -8,6 +8,7 @@ package net.ccbluex.liquidbounce.injection.forge.mixins.gui;
 import kotlin.collections.CollectionsKt;
 import net.ccbluex.liquidbounce.ui.client.gui.GuiClientFixes;
 import net.ccbluex.liquidbounce.ui.client.altmanager.GuiAltManager;
+import net.ccbluex.liquidbounce.utils.client.LunarCompat;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiMultiplayer;
 import net.minecraft.client.gui.GuiScreen;
@@ -23,6 +24,7 @@ public abstract class MixinGuiMultiplayer extends MixinGuiScreen {
 
     @Inject(method = "initGui", at = @At("HEAD"), cancellable = true)
     private void redirectToServerSelect(CallbackInfo ci) {
+        if (LunarCompat.isLunar()) return;
         // FDP uses its own server-list screen everywhere; bounce the vanilla multiplayer menu to it
         // (covers disconnect, download-terrain, connection-error and any other vanilla path).
         mc.displayGuiScreen(new net.ccbluex.liquidbounce.ui.client.gui.multiplayer.GuiServerSelect(new net.ccbluex.liquidbounce.ui.client.gui.GuiMainMenu()));
