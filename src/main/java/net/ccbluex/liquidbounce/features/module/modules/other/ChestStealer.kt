@@ -29,6 +29,7 @@ import net.ccbluex.liquidbounce.utils.inventory.InventoryManager.canClickInvento
 import net.ccbluex.liquidbounce.utils.inventory.InventoryManager.chestStealerCurrentSlot
 import net.ccbluex.liquidbounce.utils.inventory.InventoryManager.chestStealerLastSlot
 import net.ccbluex.liquidbounce.utils.inventory.InventoryUtils.countSpaceInInventory
+import net.ccbluex.liquidbounce.utils.inventory.ChestStealerMousePath
 import net.ccbluex.liquidbounce.utils.inventory.InventoryUtils.hasSpaceInInventory
 import net.ccbluex.liquidbounce.utils.inventory.SilentHotbar
 import net.ccbluex.liquidbounce.utils.render.RenderPrimitives.drawRect
@@ -87,6 +88,13 @@ object ChestStealer : Module("ChestStealer", Category.OTHER, Category.SubCategor
 
     private val simulateShortStop by boolean("SimulateShortStop", false)
         .describe("Randomly pause briefly to look more human.")
+    private val mouseMode by choices(
+        "MouseMode",
+        arrayOf("None", "Linear", "Cubic", "Smooth"),
+        "None",
+    ).describe("Simulate cursor travel between slots before each click.")
+    private val mouseIgnoreNeighbours by boolean("MouseIgnoreNeighbours", false) { mouseMode != "None" }
+        .describe("Snap instantly when the next slot is already under the cursor.")
 
     private val autoClose by boolean("AutoClose", true)
         .describe("Close the chest after stealing is done.")
@@ -152,8 +160,9 @@ object ChestStealer : Module("ChestStealer", Category.OTHER, Category.SubCategor
 
     init {
         moveValues(stealingGroup,
-            "SmartDelay", "DelayMultiplier", "SmartOrder", "SimulateShortStop", "AutoClose",
-            "Order", "QuickSwaps", "OnFull", "RandomSlot", "ChestTitle", "Furnace")
+            "SmartDelay", "DelayMultiplier", "SmartOrder", "SimulateShortStop", "MouseMode",
+            "MouseIgnoreNeighbours", "AutoClose", "Order", "QuickSwaps", "OnFull", "RandomSlot",
+            "ChestTitle", "Furnace")
 
         moveValues(delaysGroup, "Delay", "StartDelay", "CloseDelay")
 
@@ -184,6 +193,9 @@ object ChestStealer : Module("ChestStealer", Category.OTHER, Category.SubCategor
     private var stacks = emptyList<ItemStack?>()
 
     private var currentContainerPos: BlockPos? = null
+
+    private var mousePath = ChestStealerMousePath("None")
+    private var lastMouseSlot = -1
 
     private val MV  = createFloatBuffer(16)
     private val PRJ = createFloatBuffer(16)
@@ -228,10 +240,23 @@ object ChestStealer : Module("ChestStealer", Category.OTHER, Category.SubCategor
     private fun resetStealState(clearProgress: Boolean = false) {
         chestStealerCurrentSlot = -1
         chestStealerLastSlot = -1
+        lastMouseSlot = -1
 
         if (clearProgress) {
             progress = null
         }
+    }
+
+    private fun resetMousePath() {
+        mousePath = ChestStealerMousePath(mouseMode)
+        lastMouseSlot = -1
+        val scaled = ScaledResolution(mc)
+        mousePath.reset(scaled.scaledWidth / 2.0, scaled.scaledHeight / 2.0)
+    }
+
+    private fun mouseSimulatedDelay(fromSlot: Int, toSlot: Int): Int {
+        if (mouseMode == "None" || fromSlot < 0) return 0
+        return mousePath.travelDelayMs(fromSlot, toSlot, mouseIgnoreNeighbours)
     }
 
     private fun syncOpenChestState(): Boolean {
@@ -346,6 +371,7 @@ object ChestStealer : Module("ChestStealer", Category.OTHER, Category.SubCategor
             return
 
         progress = 0f
+        resetMousePath()
 
         delay(startDelay.random().toLong())
 
@@ -402,13 +428,15 @@ object ChestStealer : Module("ChestStealer", Category.OTHER, Category.SubCategor
                         randomDelay(trueDelay.toInt(), trueDelay.toInt() + 20)
                     } else {
                         delay.random()
-                    }
+                    } + mouseSimulatedDelay(lastMouseSlot, slot)
 
                     if (itemStolenDebug) debug("item: ${stack.displayName.lowercase()} | slot: $slot | delay: ${stealingDelay}ms")
 
                     // Resolve the click: hotbar swap when sorting or quick-swapping, else shift + left-click
                     val swapButton = sortableTo ?: quickSwapTo
                     // If target is sortable to a hotbar slot, steal and sort it at the same time, else shift + left-click
+                    lastMouseSlot = slot
+
                     clickNextTick(slot, swapButton ?: 0, if (swapButton != null) 2 else 1) {
                         progress = (index + 1) / itemsToSteal.size.toFloat()
 
