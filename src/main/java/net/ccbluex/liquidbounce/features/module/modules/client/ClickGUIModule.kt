@@ -24,6 +24,7 @@ import net.ccbluex.liquidbounce.ui.client.hud.element.elements.Notification
 import net.ccbluex.liquidbounce.ui.client.hud.element.elements.Type
 import net.ccbluex.liquidbounce.utils.client.ClientThemesUtils
 import net.ccbluex.liquidbounce.utils.render.ColorUtils.fade
+import net.minecraft.client.gui.GuiScreen
 import net.minecraft.network.play.server.S2EPacketCloseWindow
 import org.lwjgl.input.Keyboard
 import java.awt.Color
@@ -33,7 +34,8 @@ object ClickGUIModule : Module(
     if (java.lang.Boolean.getBoolean("fdpclient.lunar.early")) Keyboard.KEY_RCONTROL else Keyboard.KEY_RSHIFT,
     canBeEnabled = false,
 ) {
-    var lastScale = 0
+    private var lastScale = 0
+    private var scaleOverridden = false
 
     private var fdpDropdownGui: FDPDropdownClickGUI? = null
     private var yzyGui: YzYGui? = null
@@ -188,13 +190,11 @@ object ClickGUIModule : Module(
     override fun onEnable() {
         try {
             Keyboard.enableRepeatEvents(true)
-            lastScale = mc.gameSettings.guiScale
-            mc.gameSettings.guiScale = 2
 
             when {
                 style.equals("Zywl", ignoreCase = true) -> {
                     if (yzyGui == null) {
-                        yzyGui = YzYGui(this)
+                        yzyGui = YzYGui()
                     } else {
                         yzyGui?.resetGui()
                     }
@@ -240,6 +240,19 @@ object ClickGUIModule : Module(
 
     override fun onDisable() {
         Keyboard.enableRepeatEvents(false)
+    }
+
+    fun syncGuiScale(screen: GuiScreen?) {
+        val clickGuiShown = screen != null && (screen === clickGui || screen === neverloseGui ||
+            screen === fdpDropdownGui || screen === yzyGui || screen === nextGenGui)
+        if (clickGuiShown == scaleOverridden) return
+        if (clickGuiShown) {
+            lastScale = mc.gameSettings.guiScale
+            mc.gameSettings.guiScale = 2
+        } else {
+            mc.gameSettings.guiScale = lastScale
+        }
+        scaleOverridden = clickGuiShown
     }
 
     private fun resetGuiInstances() {

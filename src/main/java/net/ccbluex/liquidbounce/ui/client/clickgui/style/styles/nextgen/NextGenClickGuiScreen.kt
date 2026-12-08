@@ -285,9 +285,6 @@ class NextGenClickGuiScreen(
         ThemeManager.close(virtualRoute)
         NextGenBrowserRuntime.detach()
         Keyboard.enableRepeatEvents(false)
-        if (virtualRoute == "clickgui" && ClickGUIModule.lastScale > 0) {
-            mc.gameSettings.guiScale = ClickGUIModule.lastScale
-        }
     }
 
     override fun doesGuiPauseGame() = false

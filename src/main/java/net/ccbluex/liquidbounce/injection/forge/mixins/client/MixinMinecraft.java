@@ -6,6 +6,7 @@
 package net.ccbluex.liquidbounce.injection.forge.mixins.client;
 
 import net.ccbluex.liquidbounce.FDPClient;
+import net.ccbluex.liquidbounce.features.module.modules.client.ClickGUIModule;
 import net.ccbluex.liquidbounce.injection.lunar.LunarRuntime;
 import net.ccbluex.liquidbounce.injection.lunar.ForgeCompat;
 import net.ccbluex.liquidbounce.features.module.modules.combat.HitSelect;
@@ -176,6 +177,7 @@ public abstract class MixinMinecraft {
             skipRenderWorld = false;
         }
 
+        if (FDPClient.INSTANCE.isStarted()) ClickGUIModule.INSTANCE.syncGuiScale(currentScreen);
         EventManager.INSTANCE.call(new ScreenEvent(currentScreen));
     }
 

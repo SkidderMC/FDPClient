@@ -8,7 +8,6 @@ package net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.yzygui
 import net.ccbluex.liquidbounce.FDPClient
 import net.ccbluex.liquidbounce.FDPClient.CLIENT_NAME
 import net.ccbluex.liquidbounce.features.module.Module
-import net.ccbluex.liquidbounce.features.module.modules.client.ClickGUIModule
 import net.ccbluex.liquidbounce.features.module.modules.client.HUDModule.guiColor
 import net.ccbluex.liquidbounce.ui.client.clickgui.ModuleSearch
 import net.ccbluex.liquidbounce.ui.client.clickgui.sidegui.SideGui
@@ -30,7 +29,7 @@ import java.io.IOException
 /**
  * @author opZywl - YZY GUI
  */
-class YzYGui(private val clickGui: ClickGUIModule) : GuiScreen() {
+class YzYGui : GuiScreen() {
 
     private val panels: MutableList<Panel> = mutableListOf()
     private val guiManager: GUIManager = FDPClient.guiManager
@@ -99,7 +98,6 @@ class YzYGui(private val clickGui: ClickGUIModule) : GuiScreen() {
         Keyboard.enableRepeatEvents(false)
 
         try {
-            mc.gameSettings.guiScale = clickGui.lastScale
             panels.forEach { panel ->
                 panel.onGuiClosed()
                 // Save scroll position and extended states
