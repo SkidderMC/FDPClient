@@ -143,7 +143,8 @@ object Speed : Module("Speed", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
         OnGround,
         SlowHop,
         Legit,
-        CustomSpeed
+        CustomSpeed,
+        MotionModifierSpeed,
     )
 
     /**
@@ -434,7 +435,21 @@ object Speed : Module("Speed", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
             thePlayer.isSprinting = true
 
         modeModule.onUpdate()
+        if (mode.get() == MotionModifierSpeed.modeName) {
+            MotionModifierSpeed.onPostUpdate()
+        }
         SpeedYawOffset.update()
+    }
+
+    val onPlayerTick = handler<PlayerTickEvent> { event ->
+        if (mc.thePlayer?.isSneaking == true) return@handler
+        if (mode.get() != MotionModifierSpeed.modeName || event.state != EventState.PRE) return@handler
+        MotionModifierSpeed.onPreUpdate(event)
+    }
+
+    val onMovementInput = handler<MovementInputEvent> { event ->
+        if (mc.thePlayer?.isSneaking == true) return@handler
+        MotionModifierSpeed.onMovementInput(event)
     }
 
     val onMotion = handler<MotionEvent> { event ->
@@ -566,7 +581,7 @@ object Speed : Module("Speed", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
 
         addValues(listOf(
             jumpGroup, modesGroup, customGroup, intaveGroup, matrixGroup, verusGroup, vulcanGroup,
-            uncpGroup, serverGroup,
+            uncpGroup, serverGroup, MotionModifierSpeedSettings,
         ))
     }
     private val modeModule
