@@ -50,6 +50,7 @@ class TimerRangeV3Engine {
 
     fun onDisable() = reset()
 
+    @Suppress("CyclomaticComplexMethod")
     fun onGameTick(settings: Settings) {
         settingsCache = settings
         val target = KillAura.target?.takeIf { KillAura.handleEvents() } ?: run {
@@ -122,7 +123,10 @@ class TimerRangeV3Engine {
             val timerPart = combined.coerceAtMost(settings.timerTicks)
             val lagPart = (combined - timerPart).coerceAtLeast(0)
             if (TimerRangeSimulation.canTimerAdvantage(
-                    target, timerPart, lagPart, settings.maxTargetHurtTime,
+                    target,
+                    timerPart,
+                    lagPart,
+                    TimerRangeSimulation.AdvantageConstraints(settings.maxTargetHurtTime),
                 )
             ) {
                 plannedTimerTicks = timerPart
@@ -138,7 +142,10 @@ class TimerRangeV3Engine {
     private fun findTimerTicks(target: EntityLivingBase, settings: Settings): Boolean {
         for (ticks in settings.timerTicks downTo 1) {
             if (TimerRangeSimulation.canTimerAdvantage(
-                    target, ticks, 0, settings.maxTargetHurtTime,
+                    target,
+                    ticks,
+                    0,
+                    TimerRangeSimulation.AdvantageConstraints(settings.maxTargetHurtTime),
                 )
             ) {
                 plannedTimerTicks = ticks

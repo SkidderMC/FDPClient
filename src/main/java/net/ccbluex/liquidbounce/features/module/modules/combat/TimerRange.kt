@@ -255,6 +255,7 @@ object TimerRange : Module("TimerRange", Category.COMBAT, Category.SubCategory.C
     override fun onDisable() {
         v2Engine.onDisable()
         v3Engine.onDisable()
+        mc.timer.timerSpeed = 1f
         shouldResetTimer()
         BlinkUtils.unblink()
 

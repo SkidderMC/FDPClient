@@ -27,6 +27,7 @@ import net.minecraft.network.play.server.S2DPacketOpenWindow
 import org.lwjgl.input.Keyboard
 import kotlin.random.Random
 
+@Suppress("ComplexCondition")
 object GommeMode2 : Module("GommeMode2", Category.COMBAT, Category.SubCategory.COMBAT_RAGE) {
 
     private val mode by choices("Mode", arrayOf("NewNew", "New", "Old"), "New")

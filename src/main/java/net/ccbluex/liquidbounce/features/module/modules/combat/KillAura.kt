@@ -82,6 +82,7 @@ import org.lwjgl.opengl.GL11
 import java.awt.Color
 import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -976,11 +977,7 @@ object KillAura : Module("KillAura", Category.COMBAT, Category.SubCategory.COMBA
 
         val preAimCap = hysteresisPreAimCap()
 
-        if (previousTarget != null && isSelected(previousTarget, true) &&
-            thePlayer.getDistanceToEntityBox(previousTarget) <= preAimCap &&
-            (fov >= 180f || thePlayer.isLookingOn(previousTarget, fov.toDouble())) &&
-            Backtrack.runWithNearestTrackedDistance(previousTarget) { updateRotations(previousTarget) }
-        ) {
+        if (shouldRetainPreviousTarget(previousTarget, preAimCap)) {
             target = previousTarget
             refreshHysteresisRanges(hysteresisPrevious)
             return
@@ -1010,6 +1007,14 @@ object KillAura : Module("KillAura", Category.COMBAT, Category.SubCategory.COMBA
         }
 
         refreshHysteresisRanges(hysteresisPrevious)
+    }
+
+    private fun shouldRetainPreviousTarget(previousTarget: EntityLivingBase?, preAimCap: Float): Boolean {
+        if (previousTarget == null || !isSelected(previousTarget, true)) return false
+        val thePlayer = mc.thePlayer ?: return false
+        if (thePlayer.getDistanceToEntityBox(previousTarget) > preAimCap) return false
+        if (fov < 180f && !thePlayer.isLookingOn(previousTarget, fov.toDouble())) return false
+        return Backtrack.runWithNearestTrackedDistance(previousTarget) { updateRotations(previousTarget) }
     }
 
     private fun hysteresisPreAimCap(): Float {

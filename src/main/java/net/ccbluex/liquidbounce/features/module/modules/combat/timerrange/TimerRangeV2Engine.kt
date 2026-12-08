@@ -10,7 +10,6 @@ import net.ccbluex.liquidbounce.event.PacketEvent
 import net.ccbluex.liquidbounce.event.PlayerTickEvent
 import net.ccbluex.liquidbounce.features.module.modules.combat.KillAura
 import net.ccbluex.liquidbounce.utils.attack.EntityUtils.isSelected
-import net.ccbluex.liquidbounce.utils.client.EntityLookup
 import net.ccbluex.liquidbounce.utils.client.PacketUtils
 import net.ccbluex.liquidbounce.utils.client.chat
 import net.ccbluex.liquidbounce.utils.client.minecraft
@@ -23,6 +22,7 @@ import net.minecraft.network.play.server.S00PacketKeepAlive
 import net.minecraft.network.play.server.S32PacketConfirmTransaction
 import java.util.ArrayDeque
 
+@Suppress("TooManyFunctions")
 class TimerRangeV2Engine {
 
     data class Settings(
@@ -55,12 +55,6 @@ class TimerRangeV2Engine {
     private val cooldownTimer = MSTimer()
     private val incomingQueue = ArrayDeque<Packet<*>>()
 
-    private val entities by EntityLookup<EntityLivingBase> {
-        isSelected(it, true) && minecraft.thePlayer.getDistanceToEntityBox(it) <= preAimRangeCache
-    }
-
-    private var preAimRangeCache = 4f
-
     val isFreezing get() = stage == Stage.PRE_STOP || stage == Stage.POST_LAG
     val shouldCorrectRender get() = correctRender
     private var correctRender = false
@@ -78,8 +72,8 @@ class TimerRangeV2Engine {
         cooldownTimer.reset()
     }
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
     fun onGameTick(settings: Settings) {
-        preAimRangeCache = settings.preAimRange
         correctRender = settings.correct
         val target = findTarget(settings) ?: run {
             if (stage == Stage.IDLE) canTimerTarget = false
@@ -103,8 +97,14 @@ class TimerRangeV2Engine {
             if (stage == Stage.IDLE) {
                 canTimerTarget = findPlannedTicks(target, maxTimer, minLag, settings) { ticks, lag ->
                     TimerRangeSimulation.canTimerAdvantage(
-                        target, ticks, lag, settings.maxTargetHurtTime,
-                        settings.onlyOnGround, settings.notInLiquid,
+                        target,
+                        ticks,
+                        lag,
+                        TimerRangeSimulation.AdvantageConstraints(
+                            settings.maxTargetHurtTime,
+                            settings.onlyOnGround,
+                            settings.notInLiquid,
+                        ),
                     )
                 }
                 if (canTimerTarget) {
@@ -127,8 +127,14 @@ class TimerRangeV2Engine {
                     settings,
                 ) { ticks, _ ->
                     TimerRangeSimulation.canTimerAdvantage(
-                        target, ticks, 0, settings.maxTargetHurtTime,
-                        settings.onlyOnGround, settings.notInLiquid,
+                        target,
+                        ticks,
+                        0,
+                        TimerRangeSimulation.AdvantageConstraints(
+                            settings.maxTargetHurtTime,
+                            settings.onlyOnGround,
+                            settings.notInLiquid,
+                        ),
                     )
                 }
                 if (canTimerTarget) stage = Stage.TIMER
@@ -239,9 +245,14 @@ class TimerRangeV2Engine {
         if (settings.onlyWhileKillAura) {
             return KillAura.target?.takeIf { KillAura.handleEvents() }
         }
-        return entities.minByOrNull { minecraft.thePlayer.getDistanceToEntityBox(it) }
+        val player = minecraft.thePlayer ?: return null
+        return minecraft.theWorld?.loadedEntityList
+            ?.filterIsInstance<EntityLivingBase>()
+            ?.filter { isSelected(it, true) && player.getDistanceToEntityBox(it) <= settings.preAimRange }
+            ?.minByOrNull { player.getDistanceToEntityBox(it) }
     }
 
+    @Suppress("UnusedParameter")
     private fun findPlannedTicks(
         target: EntityLivingBase,
         maxTimer: Int,

@@ -16,6 +16,12 @@ import net.ccbluex.liquidbounce.utils.client.minecraft
 
 object TimerRangeSimulation {
 
+    data class AdvantageConstraints(
+        val maxTargetHurtTime: Int = 10,
+        val onlyOnGround: Boolean = false,
+        val notInLiquid: Boolean = false,
+    )
+
     fun combatReach(): Double {
         val reach = if (Reach.handleEvents()) Reach.combatReach else 3f
         return reach.toDouble()
@@ -25,15 +31,13 @@ object TimerRangeSimulation {
         entity: EntityLivingBase,
         timerTicks: Int,
         connectionLagTicks: Int = 0,
-        maxTargetHurtTime: Int = 10,
-        onlyOnGround: Boolean = false,
-        notInLiquid: Boolean = false,
+        constraints: AdvantageConstraints = AdvantageConstraints(),
     ): Boolean {
         val player = minecraft.thePlayer ?: return false
-        if (onlyOnGround && !player.onGround) return false
-        if (notInLiquid && player.isInLiquid) return false
+        if (constraints.onlyOnGround && !player.onGround) return false
+        if (constraints.notInLiquid && player.isInLiquid) return false
         if (entity.ticksExisted < 20) return false
-        if (entity.hurtTime > maxTargetHurtTime) return false
+        if (entity.hurtTime > constraints.maxTargetHurtTime) return false
         if (player.getDistanceToEntityBox(entity) <= 3f) return false
 
         val lookahead = (timerTicks + connectionLagTicks).coerceAtLeast(1)

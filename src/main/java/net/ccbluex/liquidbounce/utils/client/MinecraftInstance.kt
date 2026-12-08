@@ -19,6 +19,9 @@ interface MinecraftInstance {
     }
 }
 
+val minecraft: Minecraft
+    get() = MinecraftInstance.mc
+
 fun Minecraft.playSound(
     resourceLocation: ResourceLocation,
     pitch: Float = 1.0f,

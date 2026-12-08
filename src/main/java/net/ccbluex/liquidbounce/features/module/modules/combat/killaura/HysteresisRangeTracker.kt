@@ -44,6 +44,7 @@ class HysteresisRangeTracker : MinecraftInstance {
         updateRangeWithDistance(entity, previous, sampler, distance)
     }
 
+    @Suppress("CyclomaticComplexMethod")
     fun updateRangeWithDistance(
         entity: EntityLivingBase?,
         previous: EntityLivingBase?,
