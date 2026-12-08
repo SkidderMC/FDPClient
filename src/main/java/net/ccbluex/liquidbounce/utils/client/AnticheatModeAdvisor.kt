@@ -59,7 +59,26 @@ object AnticheatModeAdvisor {
         ),
         AnticheatProfile.GRIM to Compatibility(
             listOf("Grim", "GrimC03", "Legit"),
-            listOf("Grim1.17", "GrimC07", "GrimVertical", "GrimDamage", "Minemen", "Sentinel", "Jump")
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+            listOf("Grim1.17", "Grim117", "GrimC07", "GrimVertical", "GrimDamage", "Karhu", "Minemen", "Sentinel", "Jump")
         ),
         AnticheatProfile.VULCAN to Compatibility(
             listOf("Vulcan", "Legit", "Jump", "Simple"),
@@ -79,7 +98,7 @@ object AnticheatModeAdvisor {
         ),
         AnticheatProfile.INTAVE to Compatibility(
             listOf("IntaveReduce", "Intave", "Legit"),
-            listOf("Jump")
+            listOf("Intave13", "IntavePolarFlag", "Jump")
         ),
         AnticheatProfile.SPARTAN to Compatibility(
             listOf("Legit", "Jump", "Simple"),
@@ -87,7 +106,7 @@ object AnticheatModeAdvisor {
         ),
         AnticheatProfile.POLAR to Compatibility(
             listOf("Polar", "Legit", "Jump"),
-            listOf("SideStrafe")
+            listOf("PolarBlock", "Fence", "Ladder", "SideStrafe", "IntavePolarFlag")
         ),
     )
 
@@ -116,7 +135,9 @@ object AnticheatModeAdvisor {
         AnticheatProfile.MATRIX to Compatibility(
             listOf("Jump", "LowJump", "Visual"), listOf("NoGround")
         ),
-        AnticheatProfile.INTAVE to Compatibility(listOf("Jump", "Visual"), listOf("LowJump")),
+        AnticheatProfile.INTAVE to Compatibility(
+            listOf("Jump", "Visual", "IntaveLowHop"), listOf("LowJump", "PacketEdit")
+        ),
         AnticheatProfile.SPARTAN to Compatibility(
             listOf("Jump", "LowJump", "Visual"), listOf("MiniJump")
         ),

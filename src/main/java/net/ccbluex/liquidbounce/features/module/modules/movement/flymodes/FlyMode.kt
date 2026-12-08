@@ -22,4 +22,5 @@ open class FlyMode(override val modeName: String) : MinecraftInstance, NamedMode
 	open fun onEnable() {}
 	open fun onDisable() {}
 	open fun onTick () {}
+	open fun onMovementInput(event: MovementInputEvent) {}
 }

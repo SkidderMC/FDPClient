@@ -37,6 +37,10 @@ import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.vulcan
 import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.vulcan.VulcanGhost
 import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.vulcan.VulcanOld
 import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.grim.GrimFly
+import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.intave.IntaveBoat
+import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.polar.Polar1
+import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.polar.Polar2
+import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.polar.Polar3
 import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.polar.PolarFly
 import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.sentinel.SentinelFly
 import net.ccbluex.liquidbounce.utils.client.PacketUtils.sendPacket
@@ -84,7 +88,10 @@ object Flight : Module("Flight", Category.MOVEMENT, Category.SubCategory.MOVEMEN
         GrimFly,
 
         // Polar
-        PolarFly,
+        PolarFly, Polar1, Polar2, Polar3,
+
+        // Intave
+        IntaveBoat,
 
         // Sentinel
         SentinelFly,
@@ -93,7 +100,8 @@ object Flight : Module("Flight", Category.MOVEMENT, Category.SubCategory.MOVEMEN
         MineSecure, HawkEye, HAC, WatchCat,
 
         // Other
-        Jetpack, KeepAlive, Collide, Jump, Flag, Fireball, Clip, FakeGround, FunCraft, TeleportRewinside
+        Jetpack, KeepAlive, Collide, Jump, Flag, Fireball, Clip, FakeGround, FunCraft, TeleportRewinside,
+        UniversoCraft, BedwarsPractice, BoatTeleport
     )
 
     /**
@@ -232,6 +240,10 @@ object Flight : Module("Flight", Category.MOVEMENT, Category.SubCategory.MOVEMEN
     val neruxVaceTicks by int("NeruxVace-Ticks", 6, 2..20) { mode == "NeruxVace" }
         .describe("Ticks to fly per cycle in the NeruxVace mode.")
 
+    val flyHelpMessage by boolean("FlyHelpMessage", true) {
+        mode in arrayOf("IntaveBoat", "BoatTeleport")
+    }.describe("Print setup hints in chat for boat fly modes.")
+
     // Verus
     val damage by boolean("Damage", false) { mode == "Verus" }
         .describe("Take damage to trigger the Verus boost.")
@@ -353,7 +365,7 @@ object Flight : Module("Flight", Category.MOVEMENT, Category.SubCategory.MOVEMEN
             "MaxFireballTry", "FireballThrow", "EdgeThreshold", "AutoJump")
 
         moveValues(serversGroup,
-            "Hypixel-Boost", "Hypixel-BoostDelay", "Hypixel-BoostTimer", "NeruxVace-Ticks")
+            "Hypixel-Boost", "Hypixel-BoostDelay", "Hypixel-BoostTimer", "NeruxVace-Ticks", "FlyHelpMessage")
 
         moveValues(renderGroup, "Mark")
 
@@ -456,6 +468,10 @@ object Flight : Module("Flight", Category.MOVEMENT, Category.SubCategory.MOVEMEN
 
     val onMove = handler<MoveEvent> { event ->
         modeModule.onMove(event)
+    }
+
+    val onMovementInput = handler<MovementInputEvent> { event ->
+        modeModule.onMovementInput(event)
     }
 
     fun handleVanillaKickBypass() {

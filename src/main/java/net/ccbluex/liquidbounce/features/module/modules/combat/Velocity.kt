@@ -20,6 +20,7 @@ import net.ccbluex.liquidbounce.utils.client.PacketUtils.sendPackets
 import net.ccbluex.liquidbounce.utils.extensions.*
 import net.ccbluex.liquidbounce.utils.kotlin.RandomUtils.nextFloat
 import net.ccbluex.liquidbounce.utils.kotlin.RandomUtils.nextInt
+import net.ccbluex.liquidbounce.utils.block.BlockUtils
 import net.ccbluex.liquidbounce.utils.movement.MovementUtils
 import net.ccbluex.liquidbounce.utils.movement.MovementUtils.isOnGround
 import net.ccbluex.liquidbounce.utils.movement.MovementUtils.speed
@@ -30,21 +31,27 @@ import net.ccbluex.liquidbounce.utils.timing.MSTimer
 import net.ccbluex.liquidbounce.ui.client.hud.element.elements.Notification
 import net.ccbluex.liquidbounce.ui.client.hud.element.elements.Type
 import net.minecraft.block.BlockAir
+import net.minecraft.block.material.Material
 import net.minecraft.client.settings.GameSettings
 import net.minecraft.entity.Entity
 import net.minecraft.network.Packet
 import net.minecraft.network.play.client.*
 import net.minecraft.network.play.client.C07PacketPlayerDigging.Action.STOP_DESTROY_BLOCK
 import net.minecraft.network.play.client.C0BPacketEntityAction.Action.*
+import net.minecraft.network.play.server.S02PacketChat
 import net.minecraft.network.play.server.S06PacketUpdateHealth
 import net.minecraft.network.play.server.S07PacketRespawn
 import net.minecraft.network.play.server.S08PacketPlayerPosLook
+import net.minecraft.network.play.server.S0BPacketAnimation
 import net.minecraft.network.play.server.S12PacketEntityVelocity
+import net.minecraft.network.play.server.S19PacketEntityStatus
 import net.minecraft.network.play.server.S27PacketExplosion
 import net.minecraft.network.play.server.S32PacketConfirmTransaction
+import net.minecraft.network.play.server.S40PacketDisconnect
 import net.minecraft.util.AxisAlignedBB
 import net.minecraft.util.BlockPos
 import net.minecraft.util.EnumFacing.DOWN
+import net.minecraft.util.EnumFacing.UP
 import net.minecraft.util.MathHelper
 import net.minecraft.util.Vec3
 import kotlin.collections.component1
@@ -63,7 +70,9 @@ private val VELOCITY_MODES = arrayOf(
     "Hypixel", "HypixelAir", "HypixelBoost",
     "Click", "BlocksMC", "GrimVertical", "AttackReduce", "Spoof", "Tick", "AAC4Reduce", "AAC5Reduce",
     "AAC5.2.0", "AAC5.2.0Combat", "Cancel", "Minemen", "Phase", "SideStrafe", "Polar", "Sentinel",
-    "Watchdog"
+    "Watchdog",
+    // Ported for FDPClient (community port)
+    "Grim117", "Intave13", "IntavePolarFlag", "PolarBlock", "Karhu", "Fence", "Ladder"
 )
 
 /**
@@ -312,6 +321,18 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     private val swingMode by choices("SwingMode", arrayOf("Off", "Normal", "Packet"), "Normal") { mode == "Click" }
         .describe("How to swing when clicking in Click mode.")
 
+    // Ported for FDPClient (community port)
+    private val intavePolarFlagPolar by boolean("IntavePolarFlag-Polar", false) { mode == "IntavePolarFlag" }
+        .describe("Wait for two transaction packets before flushing the queue.")
+    private val ladderXZOnly by boolean("LadderXZOnly", true) { mode == "Ladder" }
+        .describe("Only cancel horizontal knockback on ladders.")
+    private val fenceExtraStrength by float("FenceExtraStrength", 0.075f, 0f..0.075f) { mode == "Fence" }
+        .describe("How far from block edges virtual fences are placed.")
+    private val fenceOnlyWhileMoving by boolean("FenceOnlyWhileMoving", false) { mode == "Fence" }
+        .describe("Only create virtual fences while moving.")
+    private val fenceVertical by boolean("FenceVertical", false) { mode == "Fence" }
+        .describe("Add a virtual fence two blocks above the player.")
+
     // Watchdog
     // Jump reset: hold the knockback packet, then jump on the first tick the vanilla jump segment
     // can actually fire, so the sprint bonus eats the horizontal knockback. Timing adds a real
@@ -426,7 +447,9 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             "ModifyTimer", "Timer", "CancelHorizontalVelocity", "CancelVerticalVelocity",
             "PhaseHeight", "PhaseOnlyGround", "PhaseMode", "SideStrafeStrafe", "SideStrafeFace",
             "Clicks", "HurtTimeToClick", "WhenFacingEnemyOnly", "IgnoreBlocking", "ClickRange",
-            "SwingMode")
+            "SwingMode",
+            "IntavePolarFlag-Polar", "LadderXZOnly", "FenceExtraStrength", "FenceOnlyWhileMoving",
+            "FenceVertical")
 
         moveValues(watchdogVelocityGroup,
             "WatchdogJumpReset", "WatchdogTimingMinMS", "WatchdogTimingMaxMS", "WatchdogJumpChance",
@@ -514,6 +537,19 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     private var canSpoof = false
     private var sideStrafePos: BlockPos? = null
 
+    // Ported for FDPClient (community port)
+    private var grim117LastSetbackTick = 0
+    private var grim117CancelStage = 0
+    private var karhuStrafeCounter = 0
+    private var fenceLastGroundY = 0.0
+    private val virtualFencePositions = ArrayList<BlockPos>()
+    private val virtualFenceBoxes = HashMap<BlockPos, AxisAlignedBB>()
+    private val intavePolarQueuedPackets = ArrayDeque<Packet<*>>()
+    private var intavePolarSinkingActive = false
+    private var intavePolarHurtStartY = 0.0
+    private var intavePolarTransactionCounter = 0
+    private const val MAX_INTAVE_POLAR_QUEUE = 128
+
     // Pause On Explosion
     private var pauseTicks = 0
 
@@ -582,6 +618,8 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     override fun onEnable() {
         refreshModeChoices(force = true)
         warnAboutMode(mode)
+        flushIntavePolarQueuedPackets()
+        intavePolarQueuedPackets.clear()
     }
 
     override fun onDisable() {
@@ -622,6 +660,12 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         if (shouldUnblink && BlinkUtils.isBlinking) {
             BlinkUtils.unblink()
         }
+        flushIntavePolarQueuedPackets()
+        intavePolarSinkingActive = false
+        intavePolarQueuedPackets.clear()
+        grim117CancelStage = 0
+        virtualFencePositions.clear()
+        virtualFenceBoxes.clear()
         reset()
     }
 
@@ -991,6 +1035,54 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
                     MovementUtils.strafe()
                 }
             }
+
+            // Ported for FDPClient (community port)
+            "intave13" -> {
+                if (thePlayer.hurtTime != 0 && thePlayer.fallDistance < 3f && thePlayer.isCollidedHorizontally) {
+                    MovementUtils.strafe(0.195f)
+                }
+            }
+
+            "karhu" -> {
+                if (thePlayer.hurtTime > 0
+                    && thePlayer.motionY <= 0.0
+                    && (hasSolidBlockBelow(thePlayer.posX, thePlayer.posY - 1.0, thePlayer.posZ)
+                            || hasSolidBlockBelow(thePlayer.posX, thePlayer.posY - 2.0, thePlayer.posZ))
+                ) {
+                    thePlayer.motionY = -10.0
+                }
+
+                if (thePlayer.hurtTime == 5 && karhuStrafeCounter++ % 2 == 0) {
+                    MovementUtils.strafe(0.15f)
+                }
+            }
+
+            "intavepolarflag" -> {
+                if (thePlayer.onGround) {
+                    fenceLastGroundY = thePlayer.posY
+                }
+
+                if (!intavePolarSinkingActive) {
+                    snapPlayerYToBounds(thePlayer)
+                }
+
+                if (intavePolarSinkingActive) {
+                    thePlayer.posY -= 1.0E-7
+                }
+
+                val world = mc.theWorld ?: return@handler
+                if (intavePolarHurtStartY - thePlayer.posY > 0.03
+                    || world.getBlockState(thePlayer.position).block !is BlockAir
+                ) {
+                    intavePolarSinkingActive = false
+                }
+            }
+
+            "fence" -> {
+                if (thePlayer.onGround) {
+                    fenceLastGroundY = thePlayer.posY
+                }
+            }
         }
     }
 
@@ -1145,6 +1237,112 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
      * updates and corrections for the whole window and replayed them as one burst, which is what
      * desynchronised the client and produced the off-path movement the checks reacted to.
      */
+    // Ported for FDPClient (community port)
+    val onIntavePolarFlagPacket = handler<PacketEvent>(priority = 4) { event ->
+        if (mode != "IntavePolarFlag" || !handleEvents() || event.eventType != EventState.RECEIVE) {
+            return@handler
+        }
+
+        val player = mc.thePlayer ?: return@handler
+        val packet = event.packet
+
+        if (shouldBlockLegacyVelocity(player)) {
+            if (intavePolarQueuedPackets.isNotEmpty()) {
+                flushIntavePolarQueuedPackets()
+            }
+            intavePolarSinkingActive = false
+            return@handler
+        }
+
+        if (player.ticksExisted < 100) {
+            intavePolarQueuedPackets.clear()
+            return@handler
+        }
+
+        if (packet is S32PacketConfirmTransaction && !intavePolarSinkingActive) {
+            intavePolarTransactionCounter++
+            val threshold = if (intavePolarFlagPolar) 2 else 0
+            if (intavePolarTransactionCounter > threshold) {
+                intavePolarTransactionCounter = 0
+                flushIntavePolarQueuedPackets()
+            }
+        }
+
+        if (packet is S19PacketEntityStatus) {
+            val statusPacket = packet
+            if (mc.theWorld.getEntityByID(statusPacket.entityId) == player && statusPacket.opCode == 2.toByte() && player.onGround) {
+                if (!intavePolarSinkingActive) {
+                    intavePolarHurtStartY = player.posY
+                }
+                intavePolarSinkingActive = true
+            }
+        }
+
+        when (packet) {
+            is S02PacketChat, is S19PacketEntityStatus, is S40PacketDisconnect, is S0BPacketAnimation -> Unit
+            else -> {
+                if (intavePolarQueuedPackets.size < MAX_INTAVE_POLAR_QUEUE) {
+                    intavePolarQueuedPackets.addLast(packet)
+                }
+                event.cancelEvent()
+            }
+        }
+
+        if (packet is S08PacketPlayerPosLook) {
+            intavePolarSinkingActive = false
+        }
+    }
+
+    val onIntavePolarFlagSendPacket = handler<PacketEvent>(priority = 1) { event ->
+        if (mode != "IntavePolarFlag" || !handleEvents() || event.eventType != EventState.SEND || event.isCancelled) {
+            return@handler
+        }
+
+        val player = mc.thePlayer ?: return@handler
+        if (shouldBlockLegacyVelocity(player)) {
+            return@handler
+        }
+
+        val packet = event.packet
+        if (packet is C03PacketPlayer && packet.isMoving) {
+            player.setPosition(player.posX, player.posY, player.posZ)
+        }
+    }
+
+    val onGrim117Motion = handler<MotionEvent> { event ->
+        if (mode != "Grim117" || !handleEvents() || event.eventState != EventState.PRE) {
+            return@handler
+        }
+
+        val player = mc.thePlayer ?: return@handler
+        if (shouldBlockLegacyVelocity(player) || grim117CancelStage <= 0) {
+            return@handler
+        }
+
+        grim117CancelStage++
+        if (grim117CancelStage == 2) {
+            sendPacket(
+                C03PacketPlayer.C06PacketPlayerPosLook(
+                    player.prevPosX,
+                    player.prevPosY,
+                    player.prevPosZ,
+                    player.prevRotationYaw,
+                    player.prevRotationPitch,
+                    player.prevPosY % 0.015625 == 0.0
+                )
+            )
+            sendPacket(
+                C07PacketPlayerDigging(
+                    C07PacketPlayerDigging.Action.START_DESTROY_BLOCK,
+                    BlockPos(player),
+                    UP
+                )
+            )
+        } else {
+            grim117CancelStage = 0
+        }
+    }
+
     val onWatchdogPacket = handler<PacketEvent>(priority = 3) { event ->
         val thePlayer = mc.thePlayer ?: return@handler
 
@@ -1237,6 +1435,37 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
 
         if (event.isCancelled)
             return@handler
+
+        // Ported for FDPClient (community port)
+        if (mode == "Grim117" && packet is S08PacketPlayerPosLook) {
+            grim117LastSetbackTick = thePlayer.ticksExisted
+        }
+
+        if (mode == "Grim117" && packet is S12PacketEntityVelocity && packet.entityID == thePlayer.entityId) {
+            if (!shouldBlockLegacyVelocity(thePlayer)
+                && grim117LastSetbackTick != thePlayer.ticksExisted
+            ) {
+                event.cancelEvent()
+                grim117CancelStage = 1
+            }
+            return@handler
+        }
+
+        if (!shouldBlockLegacyVelocity(thePlayer)) {
+            when (mode) {
+                "PolarBlock" -> if (packet is S12PacketEntityVelocity) {
+                    applyPolarBlockVelocity(packet, thePlayer)
+                }
+
+                "Ladder" -> if (packet is S12PacketEntityVelocity) {
+                    applyLadderVelocity(packet, thePlayer)
+                }
+
+                "Fence" -> if (packet is S12PacketEntityVelocity) {
+                    applyFenceVelocity(packet, thePlayer)
+                }
+            }
+        }
 
         if (mode == "GrimC07" && packet is S08PacketPlayerPosLook) {
             grimC07FlagTimer.reset()
@@ -2691,6 +2920,16 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
                 }
             }
         }
+
+        // Ported for FDPClient (community port)
+        if (mode == "Fence" && player.hurtTime != 0) {
+            virtualFenceBoxes[BlockPos(event.x, event.y, event.z)]?.let { box ->
+                event.boundingBox = box
+            }
+        } else if (mode == "Fence" && player.hurtTime == 0) {
+            virtualFencePositions.clear()
+            virtualFenceBoxes.clear()
+        }
     }
 
     private fun shouldJump() = when (jumpCooldownMode.lowercase()) {
@@ -2783,5 +3022,222 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         return mc.theWorld.loadedEntityList.filter {
             isSelected(it, true) && player.getDistanceToEntityBox(it) <= range
         }.minByOrNull { player.getDistanceToEntityBox(it) }
+    }
+
+    // Ported for FDPClient (community port)
+
+    private fun flushIntavePolarQueuedPackets() {
+        if (intavePolarQueuedPackets.isEmpty()) {
+            return
+        }
+
+        val packets = intavePolarQueuedPackets.toList()
+        intavePolarQueuedPackets.clear()
+        packets.forEach(PacketUtils::schedulePacketProcess)
+    }
+
+    private fun snapPlayerYToBounds(player: net.minecraft.client.entity.EntityPlayerSP) {
+        val minY = MathHelper.floor_double(player.entityBoundingBox.minY)
+        val maxY = MathHelper.ceiling_double_int(player.entityBoundingBox.minY)
+        val minDiff = abs(minY - player.entityBoundingBox.minY)
+        val maxDiff = abs(maxY - player.entityBoundingBox.minY)
+
+        when {
+            minDiff < 1.0E-4 -> player.setPosition(player.posX, minY.toDouble(), player.posZ)
+            maxDiff < 1.0E-4 -> player.setPosition(player.posX, maxY.toDouble(), player.posZ)
+        }
+    }
+
+    private fun hasSolidBlockBelow(x: Double, y: Double, z: Double): Boolean {
+        return BlockUtils.isBlockBBValid(BlockPos(x, y, z), supportPartialBlocks = true)
+    }
+
+    private fun applyPolarBlockVelocity(packet: S12PacketEntityVelocity, player: net.minecraft.client.entity.EntityPlayerSP) {
+        if (packet.entityID != player.entityId || !player.onGround) {
+            return
+        }
+
+        val world = mc.theWorld ?: return
+        val blockX = MathHelper.floor_double(player.posX)
+        val blockY = MathHelper.floor_double(player.posY + 2.0)
+        val blockZ = MathHelper.floor_double(player.posZ)
+        val pos = BlockPos(blockX, blockY, blockZ)
+        val state = world.getBlockState(pos)
+        val collisionBox = state.block.getCollisionBoundingBox(world, pos, state) ?: return
+        val playerBox = player.entityBoundingBox ?: return
+        val offsetBox = playerBox.offset(0.0, (2.0f - player.height) + 0.05, 0.0)
+
+        if (offsetBox.intersectsWith(collisionBox)) {
+            packet.motionX = 0
+            packet.motionZ = 0
+        }
+    }
+
+    private fun applyLadderVelocity(packet: S12PacketEntityVelocity, player: net.minecraft.client.entity.EntityPlayerSP) {
+        if (packet.entityID != player.entityId || !player.isOnLadder) {
+            return
+        }
+
+        packet.motionX = 0
+        packet.motionZ = 0
+        if (!ladderXZOnly) {
+            packet.motionY = 0
+        }
+    }
+
+    private fun applyFenceVelocity(packet: S12PacketEntityVelocity, player: net.minecraft.client.entity.EntityPlayerSP) {
+        if (packet.entityID != player.entityId || (fenceOnlyWhileMoving && !player.isMoving)) {
+            return
+        }
+
+        val vec = Vec3(packet.motionX.toDouble(), packet.motionY.toDouble(), packet.motionZ.toDouble())
+        val value = fenceExtraStrength.toDouble()
+        var pos = BlockPos(player.posX, fenceLastGroundY, player.posZ)
+        val modX = player.posX % 1.0
+        val modZ = player.posZ % 1.0
+
+        if (vec.xCoord > 0.0) {
+            when {
+                modX < 0.0 && abs(modX) > 1.0 - value -> pos = pos.west()
+                modX > 0.0 && abs(modX) < value -> pos = pos.west()
+            }
+        } else if (modX < 0.0 && abs(modX) < value) {
+            pos = pos.east()
+        } else if (modX > 0.0 && abs(modX) > 1.0 - value) {
+            pos = pos.east()
+        }
+
+        if (vec.zCoord > 0.0) {
+            when {
+                modZ < 0.0 && abs(modZ) > 1.0 - value -> pos = pos.north()
+                modZ > 0.0 && abs(modZ) < value -> pos = pos.north()
+            }
+        } else if (modZ < 0.0 && abs(modZ) < value) {
+            pos = pos.south()
+        } else if (modZ > 0.0 && abs(modZ) > 1.0 - value) {
+            pos = pos.south()
+        }
+
+        virtualFencePositions.clear()
+        virtualFenceBoxes.clear()
+        virtualFencePositions.addAll(computeFencePositions(pos, vec))
+        virtualFencePositions.forEach(::buildFenceBoundingBox)
+    }
+
+    private fun computeFencePositions(pos: BlockPos, vec: Vec3): List<BlockPos> {
+        val list = ArrayList<BlockPos>()
+        val normalized = vec.normalize()
+        var stepX = 0
+        var stepZ = 0
+
+        when {
+            normalized.xCoord > 0.0 -> stepX = 1
+            normalized.xCoord < 0.0 -> stepX = -1
+        }
+        when {
+            normalized.zCoord > 0.0 -> stepZ = 1
+            normalized.zCoord < 0.0 -> stepZ = -1
+        }
+
+        if (stepX == 0 && stepZ == 0) {
+            return list
+        }
+
+        val diagonal = stepX != 0 && stepZ != 0
+        if (diagonal) {
+            addAirColumn(stepX, stepZ, pos, list)
+        }
+        if (stepX != 0) {
+            addAirColumn(stepX, 0, pos, list)
+        }
+        if (stepZ != 0) {
+            addAirColumn(0, stepZ, pos, list)
+        }
+
+        if (fenceVertical) {
+            val verticalPos = BlockPos(pos.x, mc.thePlayer.posY.toInt() + 2, pos.z)
+            if (isAirFenceBlock(verticalPos)) {
+                list.add(verticalPos)
+            }
+        }
+
+        return list
+    }
+
+    private fun addAirColumn(stepX: Int, stepZ: Int, pos: BlockPos, list: MutableList<BlockPos>) {
+        for (i in 0 until 3) {
+            val columnPos = pos.add(stepX, i, stepZ)
+            if (isAirFenceBlock(columnPos)) {
+                list.add(columnPos)
+            }
+        }
+    }
+
+    private fun isAirFenceBlock(pos: BlockPos): Boolean {
+        return mc.theWorld.getBlockState(pos).block.material == Material.air
+    }
+
+    private fun buildFenceBoundingBox(pos: BlockPos) {
+        val north = hasFenceAt(pos.x, pos.y, pos.z - 1)
+        val south = hasFenceAt(pos.x, pos.y, pos.z + 1)
+        val west = hasFenceAt(pos.x - 1, pos.y, pos.z)
+        val east = hasFenceAt(pos.x + 1, pos.y, pos.z)
+
+        var minX = 0.375f
+        var maxX = 0.625f
+        var minZ = 0.375f
+        var maxZ = 0.625f
+
+        if (north) {
+            minZ = 0f
+        }
+        if (south) {
+            maxZ = 1f
+        }
+        if (north || south) {
+            putFenceBoundingBox(pos, minX.toDouble(), 0.0, minZ.toDouble(), maxX.toDouble(), 1.5, maxZ.toDouble())
+        }
+
+        minZ = 0.375f
+        maxZ = 0.625f
+        if (west) {
+            minX = 0f
+        }
+        if (east) {
+            maxX = 1f
+        }
+        if (west || east || (!north && !south)) {
+            putFenceBoundingBox(pos, minX.toDouble(), 0.0, minZ.toDouble(), maxX.toDouble(), 1.5, maxZ.toDouble())
+        }
+
+        if (north) {
+            minZ = 0f
+        }
+        if (south) {
+            maxZ = 1f
+        }
+    }
+
+    private fun hasFenceAt(x: Int, y: Int, z: Int): Boolean {
+        return virtualFencePositions.contains(BlockPos(x, y, z))
+    }
+
+    private fun putFenceBoundingBox(
+        pos: BlockPos,
+        minX: Double,
+        minY: Double,
+        minZ: Double,
+        maxX: Double,
+        maxY: Double,
+        maxZ: Double,
+    ) {
+        virtualFenceBoxes[pos] = AxisAlignedBB(
+            pos.x + minX,
+            pos.y + minY,
+            pos.z + minZ,
+            pos.x + maxX,
+            pos.y + maxY,
+            pos.z + maxZ,
+        )
     }
 }

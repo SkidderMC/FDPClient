@@ -7,8 +7,11 @@ package net.ccbluex.liquidbounce.features.module.modules.combat
 
 import net.ccbluex.liquidbounce.FDPClient.hud
 import net.ccbluex.liquidbounce.event.AttackEvent
+import net.ccbluex.liquidbounce.event.EventState
 import net.ccbluex.liquidbounce.event.PacketEvent
+import net.ccbluex.liquidbounce.event.UpdateEvent
 import net.ccbluex.liquidbounce.event.handler
+import net.ccbluex.liquidbounce.utils.client.BlinkUtils
 import net.ccbluex.liquidbounce.features.module.Category
 import net.ccbluex.liquidbounce.features.module.Module
 import net.ccbluex.liquidbounce.features.module.modules.movement.Flight
@@ -21,13 +24,15 @@ import net.ccbluex.liquidbounce.utils.timing.MSTimer
 import net.ccbluex.liquidbounce.ui.client.hud.element.elements.Notification
 import net.ccbluex.liquidbounce.ui.client.hud.element.elements.Type
 import net.minecraft.entity.EntityLivingBase
+import net.minecraft.util.MovingObjectPosition
 import net.minecraft.network.play.client.C03PacketPlayer
+import kotlin.random.Random
 import net.minecraft.network.play.client.C03PacketPlayer.C04PacketPlayerPosition
 import net.minecraft.network.play.client.C0BPacketEntityAction
 
 private val CRITICAL_MODES = arrayOf(
     "Packet", "NCPPacket", "BlocksMC", "BlocksMC2", "NoGround", "Hop", "MiniJump", "TPHop",
-    "Jump", "LowJump", "CustomMotion", "Visual"
+    "Jump", "LowJump", "CustomMotion", "Visual", "IntaveLowHop", "Lag", "PacketEdit"
 )
 
 object Criticals : Module("Criticals", Category.COMBAT, Category.SubCategory.COMBAT_LEGIT) {
@@ -55,8 +60,19 @@ object Criticals : Module("Criticals", Category.COMBAT, Category.SubCategory.COM
         .describe("When a mode is likely detected, fall back to the safest mode for the profile.")
     private val customMotionY by float("Custom-Y", 0.2f, 0.01f..0.42f) { mode == "CustomMotion" }
         .describe("Upward motion used by the custom crit mode.")
+    private val lagDuration by int("LagDuration", 200, 0..400) { mode == "Lag" }
+        .describe("How long to delay outgoing packets in Lag mode.")
+    private val packetEditGround by boolean("PacketEdit-Ground", false) { mode == "PacketEdit" }
+        .describe("Mark movement packets as off-ground in PacketEdit mode.")
+    private val packetEditYMin by float("PacketEdit-YMin", 0.000001f, 0f..1f) { mode == "PacketEdit" }
+        .describe("Minimum Y offset for PacketEdit spoof packets.")
+    private val packetEditYMax by float("PacketEdit-YMax", 0.00002f, 0f..1f) { mode == "PacketEdit" }
+        .describe("Maximum Y offset for PacketEdit spoof packets.")
 
     val msTimer = MSTimer()
+    private val lagTimer = MSTimer()
+    private var laggingPackets = false
+    private var packetEditPending = false
     private var lastProfileFingerprint = ""
     private var lastModeWarning = ""
 
@@ -64,8 +80,36 @@ object Criticals : Module("Criticals", Category.COMBAT, Category.SubCategory.COM
         lastModeWarning = ""
         refreshModeChoices(force = true)
         warnAboutMode(mode)
+        laggingPackets = false
+        packetEditPending = false
         if (mode == "NoGround")
             mc.thePlayer?.tryJump()
+    }
+
+    override fun onDisable() {
+        stopLag()
+        packetEditPending = false
+    }
+
+    val onUpdate = handler<UpdateEvent> {
+        if (mode != "Lag" || !state) {
+            return@handler
+        }
+
+        val target = raycastLivingTarget()
+        if (target == null) {
+            stopLag()
+            return@handler
+        }
+
+        val shouldLag = target.hurtTime > 2 && canCrit(mc.thePlayer ?: return@handler)
+        if (shouldLag && !laggingPackets) {
+            lagTimer.reset()
+        }
+        laggingPackets = shouldLag
+        if (laggingPackets && lagTimer.hasTimePassed(lagDuration)) {
+            stopLag()
+        }
     }
 
     val onAttack = handler<AttackEvent> { event ->
@@ -74,11 +118,23 @@ object Criticals : Module("Criticals", Category.COMBAT, Category.SubCategory.COM
             val thePlayer = mc.thePlayer ?: return@handler
             val entity = event.targetEntity
 
-            if (!thePlayer.onGround || thePlayer.isOnLadder || thePlayer.isInWeb || thePlayer.isInLiquid ||
-                thePlayer.ridingEntity != null || entity.hurtTime > hurtTime ||
-                Flight.handleEvents() || !msTimer.hasTimePassed(delay) ||
-                (onlyWhileSprinting && !thePlayer.isSprinting)
-            )
+            if (mode == "IntaveLowHop") {
+                if (thePlayer.onGround && !thePlayer.isBurning && thePlayer.hurtTime != 10 && thePlayer.hurtTime != 9) {
+                    thePlayer.motionY = 0.085
+                }
+                return@handler
+            }
+
+            if (mode == "PacketEdit") {
+                packetEditPending = true
+                return@handler
+            }
+
+            if (mode == "Lag") {
+                return@handler
+            }
+
+            if (!canCrit(thePlayer, entity))
                 return@handler
 
             if (whenSprinting == "OnAttack" && thePlayer.isSprinting) {
@@ -160,12 +216,59 @@ object Criticals : Module("Criticals", Category.COMBAT, Category.SubCategory.COM
     val onPacket = handler<PacketEvent> { event ->
         val packet = event.packet
 
-        if (packet is C03PacketPlayer && mode == "NoGround")
-            packet.onGround = false
+        if (mode == "Lag" && laggingPackets && event.eventType == EventState.SEND) {
+            BlinkUtils.blink(packet, event, sent = true, receive = false)
+        }
+
+        if (packet is C03PacketPlayer) {
+            if (mode == "NoGround") {
+                packet.onGround = false
+            }
+
+            if (mode == "PacketEdit" && packetEditPending && mc.thePlayer?.onGround == true) {
+                if (packetEditGround) {
+                    packet.onGround = false
+                }
+                val minY = packetEditYMin.toDouble().coerceAtMost(packetEditYMax.toDouble())
+                val maxY = packetEditYMax.toDouble().coerceAtLeast(packetEditYMin.toDouble())
+                packet.y += Random.nextDouble(minY, maxY)
+                packetEditPending = false
+            }
+        }
     }
 
     override val tag
         get() = mode
+
+    private fun canCrit(thePlayer: net.minecraft.client.entity.EntityPlayerSP, entity: EntityLivingBase): Boolean {
+        if (!thePlayer.onGround || thePlayer.isOnLadder || thePlayer.isInWeb || thePlayer.isInLiquid ||
+            thePlayer.ridingEntity != null || entity.hurtTime > hurtTime ||
+            Flight.handleEvents() || !msTimer.hasTimePassed(delay) ||
+            (onlyWhileSprinting && !thePlayer.isSprinting)
+        ) {
+            return false
+        }
+        return true
+    }
+
+    private fun canCrit(thePlayer: net.minecraft.client.entity.EntityPlayerSP): Boolean {
+        return !thePlayer.isOnLadder && !thePlayer.isInWeb && !thePlayer.isInLiquid && thePlayer.ridingEntity == null
+    }
+
+    private fun raycastLivingTarget(): EntityLivingBase? {
+        val mouseOver = mc.objectMouseOver ?: return null
+        if (mouseOver.typeOfHit != MovingObjectPosition.MovingObjectType.ENTITY) {
+            return null
+        }
+        return mouseOver.entityHit as? EntityLivingBase
+    }
+
+    private fun stopLag() {
+        if (laggingPackets && BlinkUtils.isBlinking) {
+            BlinkUtils.unblink()
+        }
+        laggingPackets = false
+    }
 
     private fun refreshModeChoices(force: Boolean = false) {
         val observed = ServerObserver.guessAnticheat()?.takeUnless { it.equals("Unknown", true) }

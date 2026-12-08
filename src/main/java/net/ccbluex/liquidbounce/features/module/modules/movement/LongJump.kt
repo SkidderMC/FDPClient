@@ -22,6 +22,8 @@ import net.ccbluex.liquidbounce.features.module.modules.movement.longjumpmodes.n
 import net.ccbluex.liquidbounce.features.module.modules.movement.longjumpmodes.other.Boost
 import net.ccbluex.liquidbounce.features.module.modules.movement.longjumpmodes.other.Buzz
 import net.ccbluex.liquidbounce.features.module.modules.movement.longjumpmodes.other.Hycraft
+import net.ccbluex.liquidbounce.features.module.modules.movement.longjumpmodes.intave.IntaveBoat
+import net.ccbluex.liquidbounce.features.module.modules.movement.longjumpmodes.other.Minemen
 import net.ccbluex.liquidbounce.features.module.modules.movement.longjumpmodes.other.Redesky
 import net.ccbluex.liquidbounce.features.module.modules.movement.longjumpmodes.other.VerusDamage
 import net.ccbluex.liquidbounce.features.module.modules.movement.longjumpmodes.other.VerusDamage.damaged
@@ -46,7 +48,10 @@ object LongJump : Module("LongJump", Category.MOVEMENT, Category.SubCategory.MOV
         MatrixFlag, OldMatrixHurt,
 
         // Other
-        Boost, Redesky, Hycraft, Buzz, VerusDamage,
+        Boost, Redesky, Hycraft, Buzz, VerusDamage, Minemen,
+
+        // Intave
+        IntaveBoat,
 
         // Vulcan
         VulcanLongJumpMode,
@@ -134,6 +139,17 @@ object LongJump : Module("LongJump", Category.MOVEMENT, Category.SubCategory.MOV
     val vulcanSelfDamage by boolean("Vulcan-SelfDamage", true) { mode == "Vulcan" }
         .describe("Deal self damage to trigger the Vulcan boost.")
 
+    val intaveBoatLonger by boolean("IntaveBoat-Longer", true) { mode == "IntaveBoat" }
+        .describe("Extend glide with a temporary floor in IntaveBoat.")
+    val intaveBoatClick by boolean("IntaveBoat-Click", true) { mode == "IntaveBoat" }
+        .describe("Use left-click interaction packets instead of vanilla right click.")
+    val intaveBoatClickRange by float("IntaveBoat-ClickRange", 6f, 3f..6f) {
+        mode == "IntaveBoat" && intaveBoatClick
+    }
+        .describe("Maximum distance to interact with the boat.")
+    val intaveBoatStrength by float("IntaveBoat-Strength", 3f, 1f..3f) { mode == "IntaveBoat" }
+        .describe("Strength of the post-attach jump burst.")
+
     private val generalGroup = Configurable("General")
     private val timerGroup = Configurable("Timer")
     private val boostGroup = Configurable("Boost")
@@ -141,6 +157,7 @@ object LongJump : Module("LongJump", Category.MOVEMENT, Category.SubCategory.MOV
     private val oldNcpDamageGroup = Configurable("OldNCPDamage")
     private val oldMatrixHurtGroup = Configurable("OldMatrixHurt")
     private val vulcanGroup = Configurable("Vulcan")
+    private val intaveBoatGroup = Configurable("IntaveBoat")
 
     init {
         moveValues(generalGroup,
@@ -161,9 +178,12 @@ object LongJump : Module("LongJump", Category.MOVEMENT, Category.SubCategory.MOV
         moveValues(vulcanGroup,
             "Vulcan-RepeatTimes", "Vulcan-Distance", "Vulcan-OnlyDamage", "Vulcan-SelfDamage")
 
+        moveValues(intaveBoatGroup,
+            "IntaveBoat-Longer", "IntaveBoat-Click", "IntaveBoat-ClickRange", "IntaveBoat-Strength")
+
         addValues(listOf(
             generalGroup, timerGroup, boostGroup, ncpLatestGroup,
-            oldNcpDamageGroup, oldMatrixHurtGroup, vulcanGroup
+            oldNcpDamageGroup, oldMatrixHurtGroup, vulcanGroup, intaveBoatGroup
         ))
     }
     var jumped = false

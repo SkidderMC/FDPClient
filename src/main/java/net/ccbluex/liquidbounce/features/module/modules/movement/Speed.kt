@@ -17,8 +17,10 @@ import net.ccbluex.liquidbounce.features.module.modules.movement.speedmodes.aac.
 import net.ccbluex.liquidbounce.features.module.modules.movement.speedmodes.aac.AACHop5
 import net.ccbluex.liquidbounce.features.module.modules.movement.speedmodes.hypixel.HypixelHop
 import net.ccbluex.liquidbounce.features.module.modules.movement.speedmodes.hypixel.HypixelLowHop
+import net.ccbluex.liquidbounce.features.module.modules.movement.speedmodes.intave.Intave
 import net.ccbluex.liquidbounce.features.module.modules.movement.speedmodes.intave.IntaveHop14
 import net.ccbluex.liquidbounce.features.module.modules.movement.speedmodes.intave.IntaveTimer14
+import net.ccbluex.liquidbounce.features.module.modules.movement.speedmodes.karhu.Karhu
 import net.ccbluex.liquidbounce.features.module.modules.movement.speedmodes.matrix.MatrixHop
 import net.ccbluex.liquidbounce.features.module.modules.movement.speedmodes.matrix.MatrixSlowHop
 import net.ccbluex.liquidbounce.features.module.modules.movement.speedmodes.matrix.MatrixSpeeds
@@ -33,7 +35,9 @@ import net.ccbluex.liquidbounce.features.module.modules.movement.speedmodes.veru
 import net.ccbluex.liquidbounce.features.module.modules.movement.speedmodes.vulcan.VulcanGround288
 import net.ccbluex.liquidbounce.features.module.modules.movement.speedmodes.vulcan.VulcanHop
 import net.ccbluex.liquidbounce.features.module.modules.movement.speedmodes.vulcan.VulcanLowHop
+import net.ccbluex.liquidbounce.features.module.modules.movement.speedmodes.vulcan.VulcanOnGround
 import net.ccbluex.liquidbounce.features.module.modules.movement.speedmodes.vulcan.VulcanSpeeds
+import net.ccbluex.liquidbounce.features.module.modules.movement.speedmodes.vulcan.VulcanYPort
 import net.ccbluex.liquidbounce.features.module.modules.movement.speed.SpeedAntiCornerBump
 import net.ccbluex.liquidbounce.features.module.modules.movement.speed.SpeedPreventDeadlyJump
 import net.ccbluex.liquidbounce.features.module.modules.movement.speed.SpeedYawOffset
@@ -91,6 +95,8 @@ object Speed : Module("Speed", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
         VulcanHop,
         VulcanLowHop,
         VulcanGround288,
+        VulcanOnGround,
+        VulcanYPort,
         VulcanSpeeds,
 
         // Matrix
@@ -102,6 +108,10 @@ object Speed : Module("Speed", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
         // Intave
         IntaveHop14,
         IntaveTimer14,
+        Intave,
+
+        // Karhu
+        Karhu,
 
         // Grim
         GrimBHop,
@@ -124,6 +134,8 @@ object Speed : Module("Speed", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
         BlocksMCHop,
 
         // Other
+        Dojo,
+        Sentry,
         BlocksMCSpeed,
         Boost,
         Frame,
@@ -304,6 +316,9 @@ object Speed : Module("Speed", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
         .describe("Game timer speed while on the ground.")
     val airTimer by float("AirTimer", 1.09f, 0.1f..5f) { mode.get() == "IntaveHop14" }
         .describe("Game timer speed while in the air.")
+
+    val dojoMultiplier by float("DojoMultiplier", 1f, 0.1f..3f) { mode.get() == "Dojo" }
+        .describe("Ground speed multiplier for Dojo mode.")
 
     // Matrix
     val matrixSpeed by choices("Matrix-Mode", arrayOf("MatrixHop2", "Matrix6.6.1", "Matrix6.9.2"), "MatrixHop2") { mode.get() == "MatrixSpeeds" }
@@ -545,7 +560,7 @@ object Speed : Module("Speed", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
             "PullDown", "OnTick", "OnHurt", "ShouldBoost", "TimerBoost", "DamageBoost", "LowHop", "AirStrafe")
 
         moveValues(serverGroup,
-            "CubeCraft-PortLength", "Glide", "FullStrafe", "DamageLowHop", "SafeY", "BmcLowHop", "BmcDamageBoost")
+            "CubeCraft-PortLength", "Glide", "FullStrafe", "DamageLowHop", "SafeY", "BmcLowHop", "BmcDamageBoost", "DojoMultiplier")
 
         serverGroup.addValue(SpeedYawOffset)
 

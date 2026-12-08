@@ -14,8 +14,13 @@ import net.ccbluex.liquidbounce.features.module.modules.selectedMode
 import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.aac.AAC
 import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.aac.LAAC
 import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.grim.OldGrim
+import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.intave.Intave1473
+import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.intave.Intave1477
+import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.intave.Intave2
+import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.intave.Intave3
 import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.intave.IntaveNew
 import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.intave.IntaveOld
+import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.polar.Polar
 import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.other.None
 import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.other.Rewi
 import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.grim.NewGrim
@@ -35,6 +40,13 @@ object NoWeb : Module("NoWeb", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
         // Intave
         IntaveOld,
         IntaveNew,
+        Intave2,
+        Intave3,
+        Intave1473,
+        Intave1477,
+
+        // Polar
+        Polar,
 
         // Grim
         OldGrim,
@@ -57,6 +69,13 @@ object NoWeb : Module("NoWeb", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
         "Mode", noWebModes.modeNames(), "None"
     )
         .describe("Anticheat-specific bypass used to ignore cobwebs.")
+
+    val intave1473StopOnHit by boolean("Intave1473-StopOnHit", false) { mode == "Intave1473" }
+        .describe("Stop boosting in Intave1473 while taking damage.")
+    val intave1477StopOnHit by boolean("Intave1477-StopOnHit", false) { mode == "Intave1477" }
+        .describe("Stop boosting in Intave1477 while taking damage.")
+    val intave3FullSpeed by boolean("Intave3-FullSpeed", true) { mode == "Intave3" }
+        .describe("Keep full horizontal motion while sneaking in Intave3.")
 
     val onUpdate = handler<UpdateEvent> {
         modeModule.onUpdate()
