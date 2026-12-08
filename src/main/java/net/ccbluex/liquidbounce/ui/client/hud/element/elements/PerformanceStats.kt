@@ -61,7 +61,8 @@ class PerformanceStats(
     private val mediumFPSThreshold by int("MediumFPSThreshold", 30, 15..60) { colorMode == "FPS-Based" }
 
     override fun drawElement(): Border {
-        val fontRenderer = fontValue as GameFontRenderer
+        val fontRenderer = fontValue
+        val fontHeight = (fontRenderer as? GameFontRenderer)?.height ?: fontRenderer.FONT_HEIGHT
         val lines = mutableListOf<String>()
         val monitor = PerformanceMonitor
 
@@ -137,7 +138,7 @@ class PerformanceStats(
             if (width > maxWidth) {
                 maxWidth = width.toFloat()
             }
-            totalHeight += fontRenderer.height.toFloat()
+            totalHeight += fontHeight.toFloat()
         }
 
         // Add padding
@@ -180,7 +181,7 @@ class PerformanceStats(
                 textColor,
                 shadow
             )
-            yOffset += fontRenderer.height.toFloat()
+            yOffset += fontHeight.toFloat()
         }
 
         return Border(
