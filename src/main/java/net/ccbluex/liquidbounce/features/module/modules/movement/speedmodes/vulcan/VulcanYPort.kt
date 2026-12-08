@@ -22,9 +22,10 @@ object VulcanYPort : SpeedMode("VulcanYPort") {
         val slipperiness = mc.theWorld.getBlockState(
             player.position.add(0, -1, 0)
         ).block.slipperiness
-        if (slipperiness > 0.601f || player.movementInput.jump || player.fallDistance > 0.42f || player.hurtTime > 0) {
-            return
-        }
+        if (slipperiness > 0.601f) return
+        if (player.movementInput.jump) return
+        if (player.fallDistance > 0.42f) return
+        if (player.hurtTime > 0) return
 
         val forward = player.movementInput.moveForward
         val strafe = player.movementInput.moveStrafe
@@ -49,9 +50,10 @@ object VulcanYPort : SpeedMode("VulcanYPort") {
         val slipperiness = mc.theWorld.getBlockState(
             player.position.add(0, -1, 0)
         ).block.slipperiness
-        if (slipperiness > 0.601f || player.hurtTime > 0 || player.movementInput.jump || player.fallDistance > 0.42f) {
-            return
-        }
+        if (slipperiness > 0.601f) return
+        if (player.hurtTime > 0) return
+        if (player.movementInput.jump) return
+        if (player.fallDistance > 0.42f) return
 
         val forward = player.movementInput.moveForward
         val strafe = player.movementInput.moveStrafe

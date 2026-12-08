@@ -33,6 +33,7 @@ import net.minecraft.util.AxisAlignedBB
 import net.minecraft.util.BlockPos
 import net.minecraft.util.EnumFacing
 
+@Suppress("TooManyFunctions") // Polar1 fly chains blink, bucket clicks, and per-side water tracking.
 object Polar1 : FlyMode("Polar1") {
 
     private var waterBucketSlot = -1
@@ -91,6 +92,7 @@ object Polar1 : FlyMode("Polar1") {
         SilentHotbar.resetSlot(this)
     }
 
+    @Suppress("CyclomaticComplexMethod", "ComplexCondition", "NestedBlockDepth") // Timed bucket sequence with blink handoff.
     override fun onUpdate() {
         val player = mc.thePlayer ?: return
 
@@ -164,6 +166,7 @@ object Polar1 : FlyMode("Polar1") {
         }
     }
 
+    @Suppress("NestedBlockDepth") // Block updates near origin drive water-flow flags during setup.
     override fun onPacket(event: PacketEvent) {
         if (event.eventType != EventState.RECEIVE) {
             return
@@ -244,6 +247,7 @@ object Polar1 : FlyMode("Polar1") {
         player.sendUseItem(stack)
     }
 
+    @Suppress("CyclomaticComplexMethod") // One branch per adjacent face for flow/cleared state.
     private fun updateAdjacentWaterState(pos: BlockPos, block: Block) {
         if (originBlockPos.north() == pos && block is BlockStaticLiquid) {
             northWaterFlowed = true
@@ -271,6 +275,7 @@ object Polar1 : FlyMode("Polar1") {
         }
     }
 
+    @Suppress("NestedBlockDepth") // Small 3D neighborhood around the placed origin block.
     private fun isNearOrigin(pos: BlockPos): Boolean {
         if (flyingActive) {
             return false

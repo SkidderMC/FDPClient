@@ -73,6 +73,7 @@ object Polar2 : FlyMode("Polar2") {
         SilentHotbar.resetSlot(this)
     }
 
+    @Suppress("CyclomaticComplexMethod", "ComplexCondition", "NestedBlockDepth") // Water pickup, blink, and glide activation timeline.
     override fun onUpdate() {
         val player = mc.thePlayer ?: return
 
@@ -175,8 +176,13 @@ object Polar2 : FlyMode("Polar2") {
         }
 
         val block = event.block
-        if ((block is BlockAir || block is BlockLiquid || block is BlockWeb) && event.y < startY) {
-            event.boundingBox = AxisAlignedBB.fromBounds(
+        if (block !is BlockAir && block !is BlockLiquid && block !is BlockWeb) {
+            return
+        }
+        if (event.y >= startY) {
+            return
+        }
+        event.boundingBox = AxisAlignedBB.fromBounds(
                 event.x.toDouble(),
                 event.y.toDouble(),
                 event.z.toDouble(),
@@ -184,7 +190,6 @@ object Polar2 : FlyMode("Polar2") {
                 event.y + 1.0,
                 event.z + 1.0
             )
-        }
     }
 
     private fun resolveWaterBucketSlot() {

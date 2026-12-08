@@ -39,6 +39,7 @@ object IntaveBoat : LongJumpMode("IntaveBoat") {
         boostTicks = 0
     }
 
+    @Suppress("CyclomaticComplexMethod", "ComplexCondition", "NestedBlockDepth") // Vehicle attach, boost windows, and glide floor.
     override fun onUpdate() {
         val player = mc.thePlayer ?: return
 

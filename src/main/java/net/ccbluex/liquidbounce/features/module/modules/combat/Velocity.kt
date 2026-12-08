@@ -1044,12 +1044,12 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             }
 
             "karhu" -> {
-                if (thePlayer.hurtTime > 0
-                    && thePlayer.motionY <= 0.0
-                    && (hasSolidBlockBelow(thePlayer.posX, thePlayer.posY - 1.0, thePlayer.posZ)
-                            || hasSolidBlockBelow(thePlayer.posX, thePlayer.posY - 2.0, thePlayer.posZ))
-                ) {
-                    thePlayer.motionY = -10.0
+                if (thePlayer.hurtTime > 0 && thePlayer.motionY <= 0.0) {
+                    if (hasSolidBlockBelow(thePlayer.posX, thePlayer.posY - 1.0, thePlayer.posZ)) {
+                        thePlayer.motionY = -10.0
+                    } else if (hasSolidBlockBelow(thePlayer.posX, thePlayer.posY - 2.0, thePlayer.posZ)) {
+                        thePlayer.motionY = -10.0
+                    }
                 }
 
                 if (thePlayer.hurtTime == 5 && karhuStrafeCounter++ % 2 == 0) {
@@ -1294,9 +1294,10 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     }
 
     val onIntavePolarFlagSendPacket = handler<PacketEvent>(priority = 1) { event ->
-        if (mode != "IntavePolarFlag" || !handleEvents() || event.eventType != EventState.SEND || event.isCancelled) {
-            return@handler
-        }
+        if (mode != "IntavePolarFlag") return@handler
+        if (!handleEvents()) return@handler
+        if (event.eventType != EventState.SEND) return@handler
+        if (event.isCancelled) return@handler
 
         val player = mc.thePlayer ?: return@handler
         if (shouldBlockLegacyVelocity(player)) {
@@ -3085,6 +3086,7 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         }
     }
 
+    @Suppress("CyclomaticComplexMethod") // Fence placement follows horizontal knockback direction and modulos.
     private fun applyFenceVelocity(packet: S12PacketEntityVelocity, player: net.minecraft.client.entity.EntityPlayerSP) {
         if (packet.entityID != player.entityId || (fenceOnlyWhileMoving && !player.isMoving)) {
             return
@@ -3177,6 +3179,7 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         return mc.theWorld.getBlockState(pos).block.material == Material.air
     }
 
+    @Suppress("CyclomaticComplexMethod", "ComplexCondition") // NS/EW fence segments use separate AABB passes.
     private fun buildFenceBoundingBox(pos: BlockPos) {
         val north = hasFenceAt(pos.x, pos.y, pos.z - 1)
         val south = hasFenceAt(pos.x, pos.y, pos.z + 1)
@@ -3195,7 +3198,10 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             maxZ = 1f
         }
         if (north || south) {
-            putFenceBoundingBox(pos, minX.toDouble(), 0.0, minZ.toDouble(), maxX.toDouble(), 1.5, maxZ.toDouble())
+            putFenceBoundingBox(
+                pos,
+                AxisAlignedBB.fromBounds(minX.toDouble(), 0.0, minZ.toDouble(), maxX.toDouble(), 1.5, maxZ.toDouble()),
+            )
         }
 
         minZ = 0.375f
@@ -3206,9 +3212,12 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         if (east) {
             maxX = 1f
         }
-        if (west || east || (!north && !south)) {
-            putFenceBoundingBox(pos, minX.toDouble(), 0.0, minZ.toDouble(), maxX.toDouble(), 1.5, maxZ.toDouble())
-        }
+        if (!west && !east && north) return
+        if (!west && !east && south) return
+        putFenceBoundingBox(
+            pos,
+            AxisAlignedBB.fromBounds(minX.toDouble(), 0.0, minZ.toDouble(), maxX.toDouble(), 1.5, maxZ.toDouble()),
+        )
 
         if (north) {
             minZ = 0f
@@ -3222,22 +3231,7 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         return virtualFencePositions.contains(BlockPos(x, y, z))
     }
 
-    private fun putFenceBoundingBox(
-        pos: BlockPos,
-        minX: Double,
-        minY: Double,
-        minZ: Double,
-        maxX: Double,
-        maxY: Double,
-        maxZ: Double,
-    ) {
-        virtualFenceBoxes[pos] = AxisAlignedBB(
-            pos.x + minX,
-            pos.y + minY,
-            pos.z + minZ,
-            pos.x + maxX,
-            pos.y + maxY,
-            pos.z + maxZ,
-        )
+    private fun putFenceBoundingBox(pos: BlockPos, relativeBounds: AxisAlignedBB) {
+        virtualFenceBoxes[pos] = relativeBounds.offset(pos.x.toDouble(), pos.y.toDouble(), pos.z.toDouble())
     }
 }

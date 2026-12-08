@@ -18,9 +18,10 @@ object Sentry : SpeedMode("Sentry") {
 
     override fun onUpdate() {
         val player = mc.thePlayer ?: return
-        if (!player.isMoving || player.isInLiquid || player.isInWeb || player.isOnLadder) {
-            return
-        }
+        if (!player.isMoving) return
+        if (player.isInLiquid) return
+        if (player.isInWeb) return
+        if (player.isOnLadder) return
 
         airTicks++
         if (player.onGround) {

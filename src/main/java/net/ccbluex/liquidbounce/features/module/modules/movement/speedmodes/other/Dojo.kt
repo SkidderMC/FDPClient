@@ -16,9 +16,10 @@ import net.ccbluex.liquidbounce.utils.movement.MovementUtils.speed
 object Dojo : SpeedMode("Dojo") {
     override fun onUpdate() {
         val player = mc.thePlayer ?: return
-        if (!player.isMoving || player.isInLiquid || player.isInWeb || player.isOnLadder) {
-            return
-        }
+        if (!player.isMoving) return
+        if (player.isInLiquid) return
+        if (player.isInWeb) return
+        if (player.isOnLadder) return
 
         if (player.onGround) {
             player.tryJump()

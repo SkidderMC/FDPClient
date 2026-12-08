@@ -23,11 +23,8 @@ import net.ccbluex.liquidbounce.utils.timing.MSTimer
 import net.minecraft.block.BlockAir
 import net.minecraft.block.BlockLiquid
 import net.minecraft.block.BlockWeb
-import net.minecraft.block.state.IBlockState
 import net.minecraft.init.Items
 import net.minecraft.network.Packet
-import net.minecraft.network.play.server.S22PacketMultiBlockChange
-import net.minecraft.network.play.server.S23PacketBlockChange
 import net.minecraft.util.AxisAlignedBB
 import net.minecraft.util.BlockPos
 
@@ -69,6 +66,7 @@ object Polar3 : FlyMode("Polar3") {
         SilentHotbar.resetSlot(this)
     }
 
+    @Suppress("CyclomaticComplexMethod", "ComplexCondition", "NestedBlockDepth") // Jump cycles, bucket uses, and blink delay.
     override fun onUpdate() {
         val player = mc.thePlayer ?: return
 
@@ -127,10 +125,12 @@ object Polar3 : FlyMode("Polar3") {
         input.moveStrafe = 0f
         input.jump = false
 
-        if (pendingJumpPhase && initDelayTimer.hasTimePassed(500) && waterBucketSlot >= 0 && jumpCycleCount < 4) {
-            input.jump = true
-            clickingWater = true
-        }
+        if (!pendingJumpPhase) return
+        if (!initDelayTimer.hasTimePassed(500)) return
+        if (waterBucketSlot < 0) return
+        if (jumpCycleCount >= 4) return
+        input.jump = true
+        clickingWater = true
     }
 
     override fun onPacket(event: PacketEvent) {
@@ -143,16 +143,6 @@ object Polar3 : FlyMode("Polar3") {
         if (delayIncomingPackets) {
             event.cancelEvent()
             delayedPackets += packet
-            return
-        }
-
-        when (packet) {
-            is S23PacketBlockChange -> onBlockStateChange(packet.blockPosition, packet.blockState)
-            is S22PacketMultiBlockChange -> {
-                for (update in packet.changedBlocks) {
-                    onBlockStateChange(update.pos, update.blockState)
-                }
-            }
         }
     }
 
@@ -162,8 +152,13 @@ object Polar3 : FlyMode("Polar3") {
         }
 
         val block = event.block
-        if ((block is BlockAir || block is BlockLiquid || block is BlockWeb) && event.y < startY) {
-            event.boundingBox = AxisAlignedBB.fromBounds(
+        if (block !is BlockAir && block !is BlockLiquid && block !is BlockWeb) {
+            return
+        }
+        if (event.y >= startY) {
+            return
+        }
+        event.boundingBox = AxisAlignedBB.fromBounds(
                 event.x.toDouble(),
                 event.y.toDouble(),
                 event.z.toDouble(),
@@ -171,7 +166,6 @@ object Polar3 : FlyMode("Polar3") {
                 event.y + 1.0,
                 event.z + 1.0
             )
-        }
     }
 
     private fun resolveWaterBucketSlot() {
@@ -198,10 +192,6 @@ object Polar3 : FlyMode("Polar3") {
         mc.rightClickDelayTimer = 0
         val stack = player.hotBarSlot(waterBucketSlot).stack ?: return
         player.sendUseItem(stack)
-    }
-
-    @Suppress("UNUSED_PARAMETER")
-    private fun onBlockStateChange(pos: BlockPos, state: IBlockState) {
     }
 
     private fun flushDelayedPackets() {

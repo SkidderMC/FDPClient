@@ -55,7 +55,19 @@ import net.ccbluex.liquidbounce.utils.extensions.tryJump
 object Karhu : SpeedMode("Karhu") {
     override fun onTick() {
         val player = mc.thePlayer ?: return
-        if (player.isInLiquid || player.isInWeb || player.isOnLadder || !player.isMoving) {
+        if (player.isInLiquid) {
+            mc.timer.timerSpeed = 1f
+            return
+        }
+        if (player.isInWeb) {
+            mc.timer.timerSpeed = 1f
+            return
+        }
+        if (player.isOnLadder) {
+            mc.timer.timerSpeed = 1f
+            return
+        }
+        if (!player.isMoving) {
             mc.timer.timerSpeed = 1f
             return
         }

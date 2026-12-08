@@ -119,8 +119,12 @@ object Criticals : Module("Criticals", Category.COMBAT, Category.SubCategory.COM
             val entity = event.targetEntity
 
             if (mode == "IntaveLowHop") {
-                if (thePlayer.onGround && !thePlayer.isBurning && thePlayer.hurtTime != 10 && thePlayer.hurtTime != 9) {
-                    thePlayer.motionY = 0.085
+                if (thePlayer.onGround && !thePlayer.isBurning) {
+                    if (thePlayer.hurtTime != 10) {
+                        if (thePlayer.hurtTime != 9) {
+                            thePlayer.motionY = 0.085
+                        }
+                    }
                 }
                 return@handler
             }

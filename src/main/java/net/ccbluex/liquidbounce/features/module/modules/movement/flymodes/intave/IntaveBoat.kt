@@ -104,10 +104,14 @@ object IntaveBoat : FlyMode("IntaveBoat") {
                     blinkActive = true
                 }
 
-                if (lastSetbackX == packet.x && lastSetbackY != packet.y && lastSetbackZ == packet.z && attachedToBoat) {
-                    verticalSetbackCount++
-                } else {
+                if (lastSetbackX != packet.x || lastSetbackZ != packet.z) {
                     verticalSetbackCount = 0
+                } else if (lastSetbackY == packet.y) {
+                    verticalSetbackCount = 0
+                } else if (!attachedToBoat) {
+                    verticalSetbackCount = 0
+                } else {
+                    verticalSetbackCount++
                 }
 
                 lastSetbackX = packet.x
