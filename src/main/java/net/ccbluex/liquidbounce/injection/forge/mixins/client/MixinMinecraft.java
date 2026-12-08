@@ -15,6 +15,7 @@ import net.ccbluex.liquidbounce.features.module.modules.combat.PerfectHit;
 import net.ccbluex.liquidbounce.features.module.modules.combat.SmartClicking;
 import net.ccbluex.liquidbounce.features.module.modules.combat.TickBase;
 import net.ccbluex.liquidbounce.features.module.modules.other.FastPlace;
+import net.ccbluex.liquidbounce.features.module.modules.other.NoPlaceDelay;
 import net.ccbluex.liquidbounce.file.configs.models.ClientConfiguration;
 import net.ccbluex.liquidbounce.event.*;
 import net.ccbluex.liquidbounce.features.module.modules.combat.AutoClicker;
@@ -346,6 +347,14 @@ public abstract class MixinMinecraft {
         } else if (fastPlace.getFacingBlocks()) return;
 
         rightClickDelayTimer = fastPlace.getSpeed();
+
+        final NoPlaceDelay noPlaceDelay = NoPlaceDelay.INSTANCE;
+        if (noPlaceDelay.handleEvents()
+                && objectMouseOver != null
+                && objectMouseOver.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK
+                && noPlaceDelay.isFacingEnabled(objectMouseOver.sideHit)) {
+            rightClickDelayTimer = NoPlaceDelay.PLACEMENT_DELAY;
+        }
     }
 
     @Inject(method = "loadWorld(Lnet/minecraft/client/multiplayer/WorldClient;Ljava/lang/String;)V", at = @At("HEAD"))

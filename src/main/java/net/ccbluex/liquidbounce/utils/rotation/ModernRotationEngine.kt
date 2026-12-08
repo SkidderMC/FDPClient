@@ -8,6 +8,8 @@ package net.ccbluex.liquidbounce.utils.rotation
 import net.ccbluex.liquidbounce.utils.client.MinecraftInstance
 import net.ccbluex.liquidbounce.utils.extensions.random
 import net.ccbluex.liquidbounce.utils.extensions.rotation
+import net.ccbluex.liquidbounce.utils.rotation.ai.NeuralRotationProvider
+import net.minecraft.entity.EntityLivingBase
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.hypot
@@ -61,6 +63,7 @@ object ModernRotationEngine : MinecraftInstance {
             "Interpolation" -> interpolation(currentRotation, targetRotation, settings, resetting)
             "Acceleration" -> acceleration(currentRotation, targetRotation, settings)
             "AI" -> ai(currentRotation, targetRotation, settings, resetting)
+            "Neural" -> neural(currentRotation, targetRotation, settings, resetting)
             else -> linear(currentRotation, targetRotation, settings)
         }
 
@@ -226,6 +229,25 @@ object ModernRotationEngine : MinecraftInstance {
             currentRotation.yaw + yawStep,
             currentRotation.pitch + pitchStep
         )
+    }
+
+    private fun neural(
+        currentRotation: Rotation,
+        targetRotation: Rotation,
+        settings: RotationSettings,
+        resetting: Boolean,
+    ): Rotation {
+        val entity = RotationUtils.aimTargetEntity as? EntityLivingBase
+        val player = mc.thePlayer
+        val neuralUnavailable = resetting || entity == null || player == null || !NeuralRotationProvider.isReady()
+        if (neuralUnavailable) {
+            return interpolation(currentRotation, targetRotation, settings, resetting)
+        }
+
+        val stepped = NeuralRotationProvider.applyNeuralStep(currentRotation, entity)
+            ?: return interpolation(currentRotation, targetRotation, settings, resetting)
+
+        return applyAiCorrection(stepped, targetRotation, settings, resetting)
     }
 
     /** Lightweight embedded MLP smoother, avoiding a native inference dependency on the Java 8 client. */

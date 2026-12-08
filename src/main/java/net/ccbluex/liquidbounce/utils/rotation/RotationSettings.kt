@@ -31,7 +31,7 @@ open class RotationSettings(val moduleOwner: Module, generalApply: () -> Boolean
     ) { rotationsActive && generalApply() }
 
     open val modernAngleSmoothValue = choices(
-        "AngleSmooth", arrayOf("None", "Linear", "Sigmoid", "Interpolation", "Acceleration", "AI"), "Linear"
+        "AngleSmooth", arrayOf("None", "Linear", "Sigmoid", "Interpolation", "Acceleration", "AI", "Neural"), "Linear"
     ) { rotationsActive && generalApply() }
 
     open val modernMovementCorrectionValue = choices(
@@ -70,18 +70,18 @@ open class RotationSettings(val moduleOwner: Module, generalApply: () -> Boolean
 
     open val modernInterpolationHorizontalSpeedValue = intRange(
         "InterpolationHorizontalSpeed", 80..85, 1..100, "%"
-    ) { modernAngleSmooth in arrayOf("Interpolation", "AI") && generalApply() }
+    ) { modernAngleSmooth in arrayOf("Interpolation", "AI", "Neural") && generalApply() }
 
     open val modernInterpolationVerticalSpeedValue = intRange(
         "InterpolationVerticalSpeed", 20..25, 1..100, "%"
-    ) { modernAngleSmooth in arrayOf("Interpolation", "AI") && generalApply() }
+    ) { modernAngleSmooth in arrayOf("Interpolation", "AI", "Neural") && generalApply() }
 
     open val modernInterpolationDirectionChangeFactorValue = intRange(
         "InterpolationDirectionChangeFactor", 95..100, 0..100, "%"
-    ) { modernAngleSmooth in arrayOf("Interpolation", "AI") && generalApply() }
+    ) { modernAngleSmooth in arrayOf("Interpolation", "AI", "Neural") && generalApply() }
 
     open val modernInterpolationMidpointValue = float("InterpolationMidpoint", 0.35f, 0f..1f) {
-        modernAngleSmooth in arrayOf("Interpolation", "AI") && generalApply()
+        modernAngleSmooth in arrayOf("Interpolation", "AI", "Neural") && generalApply()
     }
 
     open val modernAiYawMultiplierValue = float("AIYawMultiplier", 1.5f, 0.5f..2f) {

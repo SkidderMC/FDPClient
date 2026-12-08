@@ -12,7 +12,9 @@ import net.ccbluex.liquidbounce.event.WorldRenderEvent;
 import net.ccbluex.liquidbounce.features.module.modules.combat.Backtrack;
 import net.ccbluex.liquidbounce.features.module.modules.combat.ForwardTrack;
 import net.ccbluex.liquidbounce.features.module.modules.other.Aspect;
+import net.ccbluex.liquidbounce.features.module.modules.other.NoMiningTrace;
 import net.ccbluex.liquidbounce.features.module.modules.other.OverrideRaycast;
+import net.ccbluex.liquidbounce.features.module.modules.other.SmartRaytrace;
 import net.ccbluex.liquidbounce.features.module.modules.player.Reach;
 import net.ccbluex.liquidbounce.features.module.modules.visual.*;
 import net.ccbluex.liquidbounce.utils.client.ClientUtils;
@@ -188,6 +190,10 @@ public abstract class MixinEntityRenderer {
             double d2 = d1;
 
             for (Entity entity1 : list) {
+                if (NoMiningTrace.INSTANCE.handleEvents() && NoMiningTrace.INSTANCE.shouldIgnoreEntities()) {
+                    continue;
+                }
+
                 float f1 = entity1.getCollisionBorderSize();
 
                 final ArrayList<AxisAlignedBB> boxes = new ArrayList<>();
@@ -240,6 +246,8 @@ public abstract class MixinEntityRenderer {
                     mc.pointedEntity = pointedEntity;
                 }
             }
+
+            SmartRaytrace.INSTANCE.refreshMouseOver(p_getMouseOver_1_);
 
             mc.mcProfiler.endSection();
         }

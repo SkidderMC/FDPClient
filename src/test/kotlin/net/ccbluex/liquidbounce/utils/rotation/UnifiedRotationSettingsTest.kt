@@ -21,7 +21,7 @@ class UnifiedRotationSettingsTest {
         assertTrue(LEGACY_NAMES.none(names::contains))
         assertTrue(NEXTGEN_NAMES.all(names::contains))
         assertEquals(
-            setOf("None", "Linear", "Sigmoid", "Interpolation", "Acceleration", "AI"),
+            setOf("None", "Linear", "Sigmoid", "Interpolation", "Acceleration", "AI", "Neural"),
             settings.modernAngleSmoothValue.values.toSet(),
         )
         assertEquals(null, Rotations.findDeep("Engine"))
