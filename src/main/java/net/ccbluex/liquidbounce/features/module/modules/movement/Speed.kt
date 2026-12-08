@@ -145,6 +145,9 @@ object Speed : Module("Speed", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
         Legit,
         CustomSpeed,
         MotionModifierSpeed,
+        Interact,
+        Entity,
+        FortyFiveDegree,
     )
 
     /**
@@ -321,6 +324,17 @@ object Speed : Module("Speed", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
     val dojoMultiplier by float("DojoMultiplier", 1f, 0.1f..3f) { mode.get() == "Dojo" }
         .describe("Ground speed multiplier for Dojo mode.")
 
+    val interactRepeats by int("InteractRepeats", 1, 1..5) { mode.get() == "Interact" }
+        .describe("How many interact/update cycles to run per tick.")
+    val entityAdditionalSpeed by float("EntityAdditionalSpeed", 0.08f, 0.01f..0.5f) { mode.get() == "Entity" }
+        .describe("Extra motion added while colliding with another entity.")
+    val fortyFiveOnlyWhileMove by boolean("FortyFive-OnlyWhileMove", true) { mode.get() == "FortyFiveDegree" }
+        .describe("Only offset yaw while the player is moving.")
+    val fortyFiveAutoJump by boolean("FortyFive-AutoJump", true) { mode.get() == "FortyFiveDegree" }
+        .describe("Hold jump while FortyFiveDegree is active.")
+    val fortyFiveOmni by boolean("FortyFive-Omni", false) { mode.get() == "FortyFiveDegree" }
+        .describe("Derive the base yaw from omnidirectional input.")
+
     // Matrix
     val matrixSpeed by choices("Matrix-Mode", arrayOf("MatrixHop2", "Matrix6.6.1", "Matrix6.9.2"), "MatrixHop2") { mode.get() == "MatrixSpeeds" }
         .describe("Which Matrix speed variant to use.")
@@ -450,6 +464,9 @@ object Speed : Module("Speed", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
     val onMovementInput = handler<MovementInputEvent> { event ->
         if (mc.thePlayer?.isSneaking == true) return@handler
         MotionModifierSpeed.onMovementInput(event)
+        if (mode.get() == FortyFiveDegree.modeName) {
+            FortyFiveDegree.onMovementInput(event)
+        }
     }
 
     val onMotion = handler<MotionEvent> { event ->

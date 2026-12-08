@@ -101,7 +101,7 @@ object Flight : Module("Flight", Category.MOVEMENT, Category.SubCategory.MOVEMEN
 
         // Other
         Jetpack, KeepAlive, Collide, Jump, Flag, Fireball, Clip, FakeGround, FunCraft, TeleportRewinside,
-        UniversoCraft, BedwarsPractice, BoatTeleport
+        UniversoCraft, BedwarsPractice, BoatTeleport, AirPlace
     )
 
     /**

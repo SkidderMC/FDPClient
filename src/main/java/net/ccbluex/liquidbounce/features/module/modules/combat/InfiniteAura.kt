@@ -54,7 +54,7 @@ object InfiniteAura : Module(
     category = Category.COMBAT,
     subCategory = Category.SubCategory.COMBAT_RAGE,
     spacedName = "TP Aura",
-    legacyNames = arrayOf("InfiniteAura", "Infinite Aura"),
+    legacyNames = arrayOf("InfiniteAura", "Infinite Aura", "TPAura"),
 ) {
 
     private val packetValue by choices("PacketMode", arrayOf("PacketPosition", "PacketPosLook"), "PacketPosition")

@@ -21,12 +21,19 @@ import net.ccbluex.liquidbounce.utils.render.RenderUtils.disableGlCap
 import net.ccbluex.liquidbounce.utils.render.RenderUtils.drawPosBox
 import net.ccbluex.liquidbounce.utils.render.RenderUtils.enableGlCap
 import net.ccbluex.liquidbounce.utils.render.RenderUtils.resetCaps
+import net.ccbluex.liquidbounce.utils.timing.MSTimer
 import net.minecraft.client.gui.GuiGameOver
+import net.minecraft.client.gui.ScaledResolution
+import net.minecraft.client.gui.inventory.GuiCrafting
 import net.minecraft.init.Blocks
+import net.minecraft.init.Items
 import net.minecraft.network.login.server.S00PacketDisconnect
+import net.minecraft.network.play.client.C03PacketPlayer
 import net.minecraft.network.play.client.C08PacketPlayerBlockPlacement
+import net.minecraft.network.play.client.C0EPacketClickWindow
 import net.minecraft.network.play.server.S01PacketJoinGame
 import net.minecraft.network.play.server.S08PacketPlayerPosLook
+import net.minecraft.network.play.server.S30PacketWindowItems
 import net.minecraft.util.BlockPos
 import net.minecraft.util.Vec3
 import org.lwjgl.opengl.GL11.*
@@ -64,6 +71,19 @@ object FlagCheck : Module("FlagCheck", Category.OTHER, Category.SubCategory.MISC
     private val notification by boolean("Notification", false)
         .describe("Show detected flags as HUD notifications.")
 
+    private val teleportFix by boolean("TeleportFix", true)
+        .describe("Ignore short-range lagbacks soon after pearls or small client/server deltas.")
+    private val inventoryFlags by boolean("InventoryFlags", false)
+        .describe("Detect inventory desync flags from fast window updates.")
+    private val showOverHotbar by boolean("ShowOverHotbar", false).subjective()
+        .describe("Draw the current flag counter above the hotbar.")
+    private val overlayX by float("OverlayX", 50f, 0f..100f) { showOverHotbar }.subjective()
+        .describe("Horizontal overlay position in percent of the screen width.")
+    private val overlayY by float("OverlayY", 0f, 0f..100f) { showOverHotbar }.subjective()
+        .describe("Vertical overlay position in percent of the screen height.")
+    private val overlayShadow by boolean("OverlayShadow", false) { showOverHotbar }.subjective()
+        .describe("Draw a shadow behind the hotbar flag counter.")
+
     // Memory leak fix: Limit flag history tracking
     private const val MAX_BLOCK_PLACEMENT_ATTEMPTS = 100
 
@@ -92,17 +112,19 @@ object FlagCheck : Module("FlagCheck", Category.OTHER, Category.SubCategory.MISC
     private val rubberbandGroup = Configurable("Rubberband")
     private val outputGroup = Configurable("Output")
     private val renderGroup = Configurable("Render")
+    private val overlayGroup = Configurable("Overlay")
 
     init {
-        moveValues(generalGroup, "RenderServerPos-Mode", "ResetCounterTicks")
+        moveValues(generalGroup, "RenderServerPos-Mode", "ResetCounterTicks", "TeleportFix", "InventoryFlags")
         moveValues(ghostBlockGroup, "GhostBlock-Check", "GhostBlockDelay")
         moveValues(rubberbandGroup, "Rubberband-Check", "RubberBandThreshold")
         moveValues(outputGroup, "ChatMessage", "Notification")
+        moveValues(overlayGroup, "ShowOverHotbar", "OverlayX", "OverlayY", "OverlayShadow")
         moveValues(renderGroup,
             "Scale", "Font", "Shadow", "NotInFirstPerson", "TextColor", "BoxColor")
 
         addValues(listOf(
-            generalGroup, ghostBlockGroup, rubberbandGroup, outputGroup, renderGroup,
+            generalGroup, ghostBlockGroup, rubberbandGroup, outputGroup, overlayGroup, renderGroup,
         ))
     }
     private var lastCheckTime = 0L
@@ -137,15 +159,33 @@ object FlagCheck : Module("FlagCheck", Category.OTHER, Category.SubCategory.MISC
     private var lastPosZ = 0.0
 
     private var resetTicks = 0
+    private var lastSentPosition: Vec3? = null
+    private val pearlTimer = MSTimer()
+    private val windowClickTimer = MSTimer()
 
     override fun onDisable() {
         resetTicks = 0
         clearFlags()
+        lastSentPosition = null
     }
 
     val onPacket = handler<PacketEvent> { event ->
         val player = mc.thePlayer ?: return@handler
         val packet = event.packet
+
+        if (event.eventType == EventState.SEND) {
+            when (packet) {
+                is C03PacketPlayer.C04PacketPlayerPosition ->
+                    lastSentPosition = Vec3(packet.positionX, packet.positionY, packet.positionZ)
+                is C03PacketPlayer.C06PacketPlayerPosLook ->
+                    lastSentPosition = Vec3(packet.positionX, packet.positionY, packet.positionZ)
+                is C0EPacketClickWindow -> windowClickTimer.reset()
+            }
+        }
+
+        if (event.eventType != EventState.RECEIVE) {
+            return@handler
+        }
 
         if (player.ticksExisted <= 100)
             return@handler
@@ -172,7 +212,7 @@ object FlagCheck : Module("FlagCheck", Category.OTHER, Category.SubCategory.MISC
                 forceRotateDetected = false
             }
 
-            if (!forceRotateDetected) {
+            if (!forceRotateDetected && shouldReportLagback(packet)) {
                 lagbackDetected = true
                 flagCount++
                 reportFlag("§dDetected §3Lagback §b(§c${flagCount}x§b)", "Lagback", "")
@@ -184,6 +224,17 @@ object FlagCheck : Module("FlagCheck", Category.OTHER, Category.SubCategory.MISC
 
             lastYaw = mc.thePlayer.rotationYawHead
             lastPitch = mc.thePlayer.rotationPitch
+        }
+
+        if (packet is S30PacketWindowItems && inventoryFlags) {
+            if (
+                !windowClickTimer.hasTimePassed(150) &&
+                mc.currentScreen != null &&
+                mc.currentScreen !is GuiCrafting
+            ) {
+                flagCount++
+                reportFlag("§dDetected §3Inventory Flag §b(§c${flagCount}x§b)", "Inventory", "")
+            }
         }
 
         if (packet is C08PacketPlayerBlockPlacement) {
@@ -208,6 +259,45 @@ object FlagCheck : Module("FlagCheck", Category.OTHER, Category.SubCategory.MISC
                 clearFlags()
             }
         }
+    }
+
+    private fun shouldReportLagback(packet: S08PacketPlayerPosLook): Boolean {
+        if (!teleportFix) {
+            return true
+        }
+
+        val sent = lastSentPosition ?: return true
+        val distance = sent.distanceTo(Vec3(packet.x, packet.y, packet.z))
+        if (distance < 40.0 && !pearlTimer.hasTimePassed(4000)) {
+            return false
+        }
+        return true
+    }
+
+    val onPearlUse = handler<UpdateEvent> {
+        val player = mc.thePlayer ?: return@handler
+        if (!teleportFix) {
+            return@handler
+        }
+        val stack = player.heldItem ?: return@handler
+        if (stack.item != Items.ender_pearl) {
+            return@handler
+        }
+        if (mc.gameSettings.keyBindUseItem.pressTime > 0) {
+            pearlTimer.reset()
+        }
+    }
+
+    val onFlagOverlay = handler<Render2DEvent> {
+        if (!showOverHotbar) {
+            return@handler
+        }
+
+        val resolution = ScaledResolution(mc)
+        val text = "§cFlag Detected: §7$flagCount"
+        val y = ((resolution.scaledHeight - mc.fontRendererObj.FONT_HEIGHT) / 100f * overlayY).toInt()
+        val x = ((resolution.scaledWidth - mc.fontRendererObj.getStringWidth(text)) / 100f * overlayX).toInt()
+        mc.fontRendererObj.drawString(text, x.toFloat(), y.toFloat(), 0xFFFFFF, overlayShadow)
     }
 
     private fun calculateAngleDelta(newAngle: Float, oldAngle: Float): Float {

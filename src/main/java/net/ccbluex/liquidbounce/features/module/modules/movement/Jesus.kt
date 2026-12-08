@@ -10,16 +10,21 @@ import net.ccbluex.liquidbounce.features.module.Module
 import net.ccbluex.liquidbounce.features.module.Category
 import net.ccbluex.liquidbounce.utils.block.BlockUtils.collideBlock
 import net.ccbluex.liquidbounce.utils.block.block
+import net.ccbluex.liquidbounce.utils.extensions.isMoving
 import net.ccbluex.liquidbounce.utils.movement.MovementUtils
 import net.ccbluex.liquidbounce.utils.timing.MSTimer
 import net.minecraft.block.BlockLiquid
 import net.minecraft.client.settings.GameSettings
 import net.minecraft.block.material.Material
+import net.minecraft.entity.player.EntityPlayer
 import net.minecraft.init.Blocks
 import net.minecraft.network.play.client.C03PacketPlayer
 import net.minecraft.util.AxisAlignedBB
 import net.minecraft.util.BlockPos
 import org.lwjgl.input.Keyboard
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 object Jesus : Module("Jesus", Category.MOVEMENT, Category.SubCategory.MOVEMENT_MAIN,Keyboard.KEY_J) {
 
@@ -27,7 +32,8 @@ object Jesus : Module("Jesus", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
         "Mode",
         arrayOf(
             "Vanilla", "NCP", "AAC", "AAC3.3.11", "AAC4.2.1", "AACFly", "Spartan",
-            "Matrix", "Jump", "Legit", "SilentYPort", "Twillight", "Vulcan", "Dolphin"
+            "Matrix", "Jump", "Legit", "SilentYPort", "Twillight", "Vulcan", "Dolphin",
+            "Intave", "IntaveNew"
         ),
         "NCP"
     )
@@ -207,6 +213,27 @@ object Jesus : Module("Jesus", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
             }
 
             "dolphin" -> if (thePlayer.isInWater) thePlayer.motionY += 0.03999999910593033
+
+            "intave" -> if (shouldRunIntave(thePlayer)) {
+                val yaw = MovementUtils.direction
+                thePlayer.motionX = -sin(yaw) * 0.26
+                thePlayer.motionZ = cos(yaw) * 0.26
+            }
+
+            "intavenew" -> if (shouldRunIntaveNew(thePlayer)) {
+                thePlayer.moveFlying(thePlayer.moveStrafing, thePlayer.moveForward, 0.0995f)
+            }
+        }
+    }
+
+    val onMovementInput = handler<MovementInputEvent> { event ->
+        val player = mc.thePlayer ?: return@handler
+        if (mode != "IntaveNew" || !player.isInWater || player.hurtTime >= 7) return@handler
+        if (!isNearCardinalYaw(MovementUtils.direction.toFloat())) return@handler
+
+        val input = event.originalInput
+        if (input.moveForward != 0f || input.moveStrafe != 0f) {
+            input.sneak = true
         }
     }
 
@@ -329,6 +356,23 @@ object Jesus : Module("Jesus", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
 
         if (noJump && block is BlockLiquid)
             event.cancelEvent()
+    }
+
+    private fun shouldRunIntave(player: EntityPlayer): Boolean =
+        player.isInWater && player.isMoving && player.ticksExisted % 3 == 0 && player.hurtTime < 7
+
+    private fun shouldRunIntaveNew(player: EntityPlayer): Boolean =
+        player.onGround &&
+            !player.isCollidedHorizontally &&
+            player.isInWater &&
+            player.isMoving &&
+            player.hurtTime < 7 &&
+            isNearCardinalYaw(MovementUtils.direction.toFloat())
+
+    private fun isNearCardinalYaw(yawRadians: Float): Boolean {
+        val degrees = ((Math.toDegrees(yawRadians.toDouble()) % 360.0) + 360.0) % 360.0
+        val nearest = listOf(0.0, 90.0, 180.0, 270.0, 360.0).minByOrNull { abs(it - degrees) } ?: 0.0
+        return abs(nearest - degrees) <= 12.0
     }
 
     override val tag

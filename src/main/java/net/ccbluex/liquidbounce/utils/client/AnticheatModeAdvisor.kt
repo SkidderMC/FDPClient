@@ -47,7 +47,10 @@ object AnticheatModeAdvisor {
     private val velocity = mapOf(
         AnticheatProfile.GENERIC to Compatibility(
             listOf("Legit", "Simple", "Jump", "Tick", "Reverse", "SmoothReverse"),
-            listOf("Watchdog", "Delay", "Delayed", "Cancel", "Spoof")
+            listOf(
+                "Watchdog", "Delay", "Delayed", "Cancel", "Spoof",
+                "BoundingBox", "Push", "PushGround", "Water", "SafeWalk"
+            )
         ),
         AnticheatProfile.NCP to Compatibility(
             listOf("Simple", "Legit", "Jump", "Tick", "Reverse"),

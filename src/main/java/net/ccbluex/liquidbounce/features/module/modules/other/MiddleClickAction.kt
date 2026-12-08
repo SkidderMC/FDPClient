@@ -17,6 +17,8 @@ import net.ccbluex.liquidbounce.utils.extensions.sendUseItem
 import net.ccbluex.liquidbounce.utils.inventory.InventoryUtils
 import net.ccbluex.liquidbounce.utils.inventory.SilentHotbar
 import net.ccbluex.liquidbounce.utils.render.ColorUtils.stripColor
+import net.ccbluex.liquidbounce.utils.rotation.RaycastUtils
+import net.minecraft.entity.Entity
 import net.minecraft.entity.player.EntityPlayer
 import net.minecraft.init.Items
 import org.lwjgl.input.Mouse
@@ -30,6 +32,13 @@ object MiddleClickAction : Module(
 
     private val mode by choices("Mode", arrayOf("FriendClicker", "Pearl"), "FriendClicker")
         .describe("What the middle mouse button does when clicked.")
+
+    private val maxDistance by float("MaxDistance", 4.5f, 3f..10f) { mode == "FriendClicker" }
+        .describe("Maximum reach for picking a friend target.")
+    private val ignoreWalls by boolean("IgnoreWalls", true) { mode == "FriendClicker" }
+        .describe("Raytrace directly to players instead of requiring a line-of-sight crosshair hit.")
+    private val reverseFriends by boolean("ReverseFriends", false) { mode == "FriendClicker" }
+        .describe("Invert the friends list when deciding whether someone is a friend.")
 
     private val slotResetDelay by int("SlotResetDelay", 1, 0..10) { mode == "Pearl" }
         .describe("Ticks before resetting the silent pearl slot.")
@@ -49,12 +58,14 @@ object MiddleClickAction : Module(
         }
 
         if (!wasDown && Mouse.isButtonDown(2)) {
-            val entity = mc.objectMouseOver?.entityHit
+            val entity = resolveFriendTarget()
 
             if (entity is EntityPlayer) {
                 val playerName = stripColor(entity.name)
+                val listedAsFriend = friendsConfig.isFriend(playerName)
+                val treatedAsFriend = listedAsFriend xor reverseFriends
 
-                if (!friendsConfig.isFriend(playerName)) {
+                if (!treatedAsFriend) {
                     friendsConfig.addFriend(playerName)
                     saveConfig(friendsConfig)
                     chat("§a§l$playerName §7was added to your friends.")
@@ -110,5 +121,15 @@ object MiddleClickAction : Module(
         SilentHotbar.resetSlot(this)
         wasDown = false
         pearlPressed = false
+    }
+
+    private fun resolveFriendTarget(): Entity? {
+        if (!ignoreWalls) {
+            return mc.objectMouseOver?.entityHit
+        }
+
+        return RaycastUtils.raycastEntity(maxDistance.toDouble()) { entity ->
+            entity is EntityPlayer && entity != mc.thePlayer
+        }
     }
 }

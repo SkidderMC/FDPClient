@@ -5,6 +5,7 @@
  */
 package net.ccbluex.liquidbounce.features.module.modules.movement
 
+import net.ccbluex.liquidbounce.event.BlockBBEvent
 import net.ccbluex.liquidbounce.event.UpdateEvent
 import net.ccbluex.liquidbounce.event.handler
 import net.ccbluex.liquidbounce.features.module.Category
@@ -23,6 +24,7 @@ import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.inta
 import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.polar.Polar
 import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.other.None
 import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.other.Rewi
+import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.other.Solid
 import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.grim.NewGrim
 import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.vulcan.Vulcan
 import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.verus.Verus
@@ -33,6 +35,7 @@ object NoWeb : Module("NoWeb", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
     private val noWebModes = arrayOf(
         // Vanilla
         None,
+        Solid,
 
         // AAC
         AAC, LAAC,
@@ -79,6 +82,12 @@ object NoWeb : Module("NoWeb", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
 
     val onUpdate = handler<UpdateEvent> {
         modeModule.onUpdate()
+    }
+
+    val onBlockBB = handler<BlockBBEvent> { event ->
+        if (modeModule === Solid) {
+            Solid.onBB(event)
+        }
     }
 
     override val tag

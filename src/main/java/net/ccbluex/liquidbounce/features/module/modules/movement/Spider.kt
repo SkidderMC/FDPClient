@@ -10,6 +10,7 @@ import net.ccbluex.liquidbounce.features.module.Module
 import net.ccbluex.liquidbounce.utils.movement.MovementUtils
 import net.ccbluex.liquidbounce.utils.block.BlockUtils.collideBlockIntersects
 import net.ccbluex.liquidbounce.features.module.Category
+import net.ccbluex.liquidbounce.utils.client.PacketUtils.sendPacket
 import net.ccbluex.liquidbounce.utils.client.pos
 import net.ccbluex.liquidbounce.utils.extensions.isMoving
 import net.minecraft.block.BlockAir
@@ -24,10 +25,28 @@ import kotlin.math.sin
 
 object Spider : Module("Spider", Category.MOVEMENT, Category.SubCategory.MOVEMENT_MAIN) {
 
-    private val modeValue by choices("Mode", arrayOf("Collide", "Motion", "AAC3.3.12", "AAC4", "Checker", "Vulcan", "Polar"), "Collide")
+    private val modeValue by choices(
+        "Mode",
+        arrayOf("Collide", "Motion", "AAC3.3.12", "AAC4", "Checker", "Vulcan", "Polar", "Verus", "Jump", "Position"),
+        "Collide"
+    )
         .describe("Anticheat bypass method for climbing walls.")
     private val motionValue by float("Motion", 0.42F, 0.1F..1F) { modeValue == "Motion" }
         .describe("Upward motion applied in motion mode.")
+    private val jumpMotionToJump by float("Jump-MotionToJump", -0.2f, -0.42f..0.42f) { modeValue == "Jump" }
+        .describe("Motion threshold that triggers another jump in Jump mode.")
+    private val jumpCustomMotion by boolean("Jump-CustomMotion", false) { modeValue == "Jump" }
+        .describe("Use a custom jump motion instead of a vanilla jump.")
+    private val jumpMotionValue by float("Jump-JumpMotion", 0.42f, 0f..2f) {
+        modeValue == "Jump" && jumpCustomMotion
+    }
+        .describe("Custom upward motion used by Jump mode.")
+    private val jumpGroundPacket by boolean("Jump-GroundPacket", false) { modeValue == "Jump" }
+        .describe("Send a ground packet after jumping in Jump mode.")
+    private val positionSpeed by float("Position-Speed", 0.4f, 0.2f..2f) { modeValue == "Position" }
+        .describe("Vertical teleport distance for Position mode.")
+    private val positionTickDelay by int("Position-TickDelay", 0, 0..20) { modeValue == "Position" }
+        .describe("Extra ticks between Position mode teleports.")
     private val avoidLadderValue by boolean("AvoidLadder", false)
         .describe("Do not climb when a ladder is above you.")
 
@@ -51,6 +70,9 @@ object Spider : Module("Spider", Category.MOVEMENT, Category.SubCategory.MOVEMEN
             "checker" -> handleCheckerMode()
             "vulcan" -> handleVulcanMode()
             "polar" -> handlePolar()
+            "verus" -> handleVerusMode()
+            "jump" -> handleJumpMode()
+            "position" -> handlePositionMode()
         }
     }
 
@@ -104,8 +126,20 @@ object Spider : Module("Spider", Category.MOVEMENT, Category.SubCategory.MOVEMEN
     }
 
     private fun canExecuteMovementLogic(): Boolean {
-        return mc.thePlayer.isCollidedHorizontally && mc.thePlayer.isMoving &&
-                collideBlockIntersects(mc.thePlayer.entityBoundingBox) { block -> block !is BlockAir }
+        val player = mc.thePlayer
+        return when (modeValue) {
+            "Verus", "Jump", "Position" -> canClimbWall()
+            else -> player.isCollidedHorizontally && player.isMoving &&
+                collideBlockIntersects(player.entityBoundingBox) { block -> block !is BlockAir }
+        }
+    }
+
+    private fun canClimbWall(): Boolean {
+        val player = mc.thePlayer ?: return false
+        return player.isCollidedHorizontally &&
+            !player.isOnLadder &&
+            !player.isInWater &&
+            !player.isInLava
     }
 
     private fun isBlockAboveLadder(): Boolean {
@@ -168,6 +202,50 @@ object Spider : Module("Spider", Category.MOVEMENT, Category.SubCategory.MOVEMEN
     }
 
     private fun handlePolar() {
+    }
+
+    private fun handleVerusMode() {
+        if (mc.thePlayer.ticksExisted % 4 != 0) {
+            mc.thePlayer.motionY = 0.5
+        }
+    }
+
+    private fun handleJumpMode() {
+        val player = mc.thePlayer
+        if (player.onGround) {
+            player.jump()
+            return
+        }
+
+        if (player.motionY >= jumpMotionToJump) return
+
+        if (jumpCustomMotion) {
+            player.motionY = jumpMotionValue.toDouble()
+        } else {
+            player.jump()
+        }
+
+        if (jumpGroundPacket) {
+            sendPacket(C03PacketPlayer(true), false)
+        }
+    }
+
+    private fun handlePositionMode() {
+        val player = mc.thePlayer
+        if (player.ticksExisted % (positionTickDelay + 1) != 0) return
+
+        sendPacket(
+            C03PacketPlayer.C06PacketPlayerPosLook(
+                player.posX,
+                player.posY + positionSpeed,
+                player.posZ,
+                player.rotationYaw,
+                player.rotationPitch,
+                false
+            ),
+            false
+        )
+        player.setPosition(player.posX, player.posY + positionSpeed, player.posZ)
     }
 
     private fun handlePolar(event: BlockBBEvent) {

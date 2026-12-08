@@ -59,6 +59,7 @@ import kotlin.collections.component2
 import kotlin.collections.set
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.sqrt
 import kotlin.math.sin
 
@@ -71,7 +72,8 @@ private val VELOCITY_MODES = arrayOf(
     "Click", "BlocksMC", "GrimVertical", "AttackReduce", "Spoof", "Tick", "AAC4Reduce", "AAC5Reduce",
     "AAC5.2.0", "AAC5.2.0Combat", "Cancel", "Minemen", "Phase", "SideStrafe", "Polar", "Sentinel",
     "Watchdog",
-    "Grim117", "Intave13", "IntavePolarFlag", "PolarBlock", "Karhu", "Fence", "Ladder"
+    "Grim117", "Intave13", "IntavePolarFlag", "PolarBlock", "Karhu", "Fence", "Ladder",
+    "BoundingBox", "Push", "PushGround", "Water", "SafeWalk"
 )
 
 /**
@@ -331,6 +333,30 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     private val fenceVertical by boolean("FenceVertical", false) { mode == "Fence" }
         .describe("Add a virtual fence two blocks above the player.")
 
+    private val boundingBoxStartHurt by int("BoundingBoxStartHurt", 0, 0..10) { mode == "BoundingBox" }
+        .describe("Minimum hurt-time for BoundingBox mode.")
+    private val boundingBoxEndHurt by int("BoundingBoxEndHurt", 10, 0..10) { mode == "BoundingBox" }
+        .describe("Maximum hurt-time for BoundingBox mode.")
+    private val boundingBoxHeight by float("BoundingBoxHeight", 1f, 0f..1f) { mode == "BoundingBox" }
+        .describe("Height of the virtual air box above the player.")
+
+    private val pushMotion by float("PushMotion", 1.1f, 0.01f..20f) { mode == "Push" }
+        .describe("Horizontal motion added while hurt in Push mode.")
+    private val pushStartHurt by int("PushStartHurt", 9, 1..10) { mode == "Push" }
+        .describe("Upper hurt-time bound for Push mode.")
+    private val pushEndHurt by int("PushEndHurt", 2, 1..10) { mode == "Push" }
+        .describe("Lower hurt-time bound for Push mode.")
+    private val pushSpoofGround by boolean("PushSpoofGround", false) { mode == "Push" }
+        .describe("Spoof on-ground while Push mode is active.")
+
+    private val pushGroundStartHurt by int("PushGroundStartHurt", 1, 1..10) { mode == "PushGround" }
+        .describe("Minimum hurt-time for PushGround mode.")
+    private val pushGroundEndHurt by int("PushGroundEndHurt", 10, 1..10) { mode == "PushGround" }
+        .describe("Maximum hurt-time for PushGround mode.")
+
+    private val waterInterval by int("WaterInterval", 1, 1..3) { mode == "Water" }
+        .describe("Cancel every N-th water knockback packet.")
+
     // Watchdog
     // Jump reset: hold the knockback packet, then jump on the first tick the vanilla jump segment
     // can actually fire, so the sprint bonus eats the horizontal knockback. Timing adds a real
@@ -546,6 +572,7 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     private var intavePolarHurtStartY = 0.0
     private var intavePolarTransactionCounter = 0
     private const val MAX_INTAVE_POLAR_QUEUE = 128
+    private var waterHitCount = 0
 
     // Pause On Explosion
     private var pauseTicks = 0
@@ -617,6 +644,7 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         warnAboutMode(mode)
         flushIntavePolarQueuedPackets()
         intavePolarQueuedPackets.clear()
+        waterHitCount = 0
     }
 
     override fun onDisable() {
@@ -696,6 +724,28 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         }
 
         when (mode.lowercase()) {
+            "push" -> {
+                val lo = minOf(pushStartHurt, pushEndHurt)
+                val hi = maxOf(pushStartHurt, pushEndHurt)
+                if (thePlayer.hurtTime in lo..hi) {
+                    val amount = pushMotion / 100.0
+                    val yaw = MovementUtils.direction
+                    thePlayer.motionX -= sin(yaw) * amount
+                    thePlayer.motionZ += cos(yaw) * amount
+                    if (pushSpoofGround) {
+                        thePlayer.onGround = true
+                    }
+                }
+            }
+
+            "pushground" -> {
+                val lo = minOf(pushGroundStartHurt, pushGroundEndHurt)
+                val hi = maxOf(pushGroundStartHurt, pushGroundEndHurt)
+                if (thePlayer.hurtTime in lo..hi) {
+                    thePlayer.onGround = true
+                }
+            }
+
             "tick" -> {
                 if (velocityInput) {
                     velocityTick++
@@ -1458,6 +1508,10 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
 
                 "Fence" -> if (packet is S12PacketEntityVelocity) {
                     applyFenceVelocity(packet, thePlayer)
+                }
+
+                "Water" -> if (packet is S12PacketEntityVelocity && packet.entityID == thePlayer.entityId) {
+                    applyWaterVelocity(packet, thePlayer)
                 }
             }
         }
@@ -2924,6 +2978,35 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             virtualFencePositions.clear()
             virtualFenceBoxes.clear()
         }
+
+        @Suppress("ComplexCondition")
+        if (mode == "BoundingBox" &&
+            !shouldBlockLegacyVelocity(player) &&
+            event.block is BlockAir &&
+            player.hurtTime in minOf(boundingBoxStartHurt, boundingBoxEndHurt)..maxOf(boundingBoxStartHurt, boundingBoxEndHurt) &&
+            event.y == player.posY.toInt() + 1
+        ) {
+            event.boundingBox = AxisAlignedBB(
+                event.x.toDouble(),
+                event.y.toDouble(),
+                event.z.toDouble(),
+                event.x + 1.0,
+                event.y + boundingBoxHeight.toDouble(),
+                event.z + 1.0
+            )
+        }
+    }
+
+    val onMove = handler<MoveEvent> { event ->
+        val player = mc.thePlayer ?: return@handler
+        if (mode != "SafeWalk" || shouldBlockLegacyVelocity(player) || player.hurtTime <= 0) {
+            return@handler
+        }
+
+        val below = BlockPos(player.posX, player.posY - 0.2, player.posZ)
+        if (mc.theWorld.getBlockState(below).block is BlockAir) {
+            event.isSafeWalk = true
+        }
     }
 
     private fun shouldJump() = when (jumpCooldownMode.lowercase()) {
@@ -3043,6 +3126,20 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
 
     private fun hasSolidBlockBelow(x: Double, y: Double, z: Double): Boolean {
         return BlockUtils.isBlockBBValid(BlockPos(x, y, z), supportPartialBlocks = true)
+    }
+
+    private fun applyWaterVelocity(packet: S12PacketEntityVelocity, player: net.minecraft.client.entity.EntityPlayerSP) {
+        if (!player.isInWater) {
+            waterHitCount = 0
+            return
+        }
+
+        val interval = waterInterval.coerceAtLeast(1)
+        if (waterHitCount % interval == 0) {
+            packet.motionX = 0
+            packet.motionZ = 0
+        }
+        waterHitCount++
     }
 
     private fun applyPolarBlockVelocity(packet: S12PacketEntityVelocity, player: net.minecraft.client.entity.EntityPlayerSP) {
