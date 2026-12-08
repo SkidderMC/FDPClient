@@ -5,53 +5,12 @@
  */
 package net.ccbluex.liquidbounce.features.module.modules.movement.speedmodes.karhu
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 import net.ccbluex.liquidbounce.event.JumpEvent
 import net.ccbluex.liquidbounce.features.module.modules.movement.speedmodes.SpeedMode
 import net.ccbluex.liquidbounce.utils.extensions.isInLiquid
 import net.ccbluex.liquidbounce.utils.extensions.isMoving
 import net.ccbluex.liquidbounce.utils.extensions.tryJump
 
-// Ported for FDPClient (community port)
 object Karhu : SpeedMode("Karhu") {
     override fun onTick() {
         val player = mc.thePlayer ?: return

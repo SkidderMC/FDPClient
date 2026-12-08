@@ -9,7 +9,10 @@ import net.ccbluex.liquidbounce.FDPClient;
 import net.ccbluex.liquidbounce.injection.lunar.LunarRuntime;
 import net.ccbluex.liquidbounce.injection.lunar.ForgeCompat;
 import net.ccbluex.liquidbounce.features.module.modules.combat.HitSelect;
+import net.ccbluex.liquidbounce.features.module.modules.combat.LagRange;
 import net.ccbluex.liquidbounce.features.module.modules.combat.NoMissCooldown;
+import net.ccbluex.liquidbounce.features.module.modules.combat.PerfectHit;
+import net.ccbluex.liquidbounce.features.module.modules.combat.SmartClicking;
 import net.ccbluex.liquidbounce.features.module.modules.combat.TickBase;
 import net.ccbluex.liquidbounce.features.module.modules.other.FastPlace;
 import net.ccbluex.liquidbounce.file.configs.models.ClientConfiguration;
@@ -97,6 +100,9 @@ public abstract class MixinMinecraft {
     public GameSettings gameSettings;
 
     @Shadow
+    protected abstract void clickMouse();
+
+    @Shadow
     public abstract void displayGuiScreen(GuiScreen guiScreenIn);
 
     @Unique
@@ -177,6 +183,8 @@ public abstract class MixinMinecraft {
     private long fdp$lastFrame = fdp$getTime();
     @Unique
     private boolean fdp$runtimeReady;
+    @Unique
+    private int fdp$perfectHitDepth;
 
     @Inject(method = "runGameLoop", at = @At("HEAD"))
     private void runGameLoop(final CallbackInfo callbackInfo) {
@@ -261,6 +269,11 @@ public abstract class MixinMinecraft {
             return;
         }
 
+        if (SmartClicking.handleClickGate()) {
+            callbackInfo.cancel();
+            return;
+        }
+
         if (HitSelect.shouldCancelClick(objectMouseOver)) {
             callbackInfo.cancel();
             return;
@@ -280,6 +293,30 @@ public abstract class MixinMinecraft {
         if (NoMissCooldown.INSTANCE.getRemoveAttackCooldown() &&
                 (objectMouseOver == null || objectMouseOver.typeOfHit == MovingObjectPosition.MovingObjectType.MISS)) {
             leftClickCounter = 0;
+        }
+    }
+
+    @Inject(method = "clickMouse", at = @At("RETURN"))
+    private void fdp$applyPerfectHits(CallbackInfo callbackInfo) {
+        if (fdp$perfectHitDepth > 0) {
+            return;
+        }
+
+        final int extraClicks = PerfectHit.extraClicksForFrame(
+                gameSettings.keyBindAttack.isKeyDown(),
+                AutoClicker.INSTANCE.handleEvents()
+        );
+        if (extraClicks <= 0) {
+            return;
+        }
+
+        fdp$perfectHitDepth++;
+        try {
+            for (int click = 0; click < extraClicks; click++) {
+                clickMouse();
+            }
+        } finally {
+            fdp$perfectHitDepth--;
         }
     }
 
@@ -340,7 +377,9 @@ public abstract class MixinMinecraft {
 
     @Redirect(method = "runGameLoop", at = @At(value = "INVOKE", target = "Ljava/util/Queue;isEmpty()Z", remap = false))
     private boolean injectTickBase(Queue instance) {
-        return TickBase.INSTANCE.getDuringTickModification() || instance.isEmpty();
+        return TickBase.INSTANCE.getDuringTickModification()
+                || LagRange.INSTANCE.getDuringModification()
+                || instance.isEmpty();
     }
 
     @Redirect(method = {"middleClickMouse", "rightClickMouse"}, at = @At(value = "FIELD", target = "Lnet/minecraft/entity/player/InventoryPlayer;currentItem:I"))

@@ -10,7 +10,6 @@ import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.NoWe
 import net.ccbluex.liquidbounce.utils.extensions.isMoving
 import net.ccbluex.liquidbounce.utils.movement.MovementUtils.speed
 
-// Ported for FDPClient (community port)
 object Intave1473 : NoWebMode("Intave1473") {
     private var wasInWeb = false
 

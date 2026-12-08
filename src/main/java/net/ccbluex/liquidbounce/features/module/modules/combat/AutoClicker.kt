@@ -59,6 +59,10 @@ object AutoClicker : Module("AutoClicker", Category.COMBAT, Category.SubCategory
     private val clickPatternName by choices("ClickPattern", ClickPatterns.names, "Stabilized")
         .describe("Shape of the click-timing distribution.")
     private val clickPattern get() = ClickPatterns.byName(clickPatternName)
+    private val densitySpikes by boolean("DensitySpikes", false) { clickPatternName == "Density" }
+        .describe("Apply OpenAugustus-style burst spacing on Density pattern.")
+    private val densitySpikeStrength by int("DensitySpikeStrength", 50, 0..100) { densitySpikes }
+        .describe("How strongly Density clusters clicks into bursts.")
 
     private val requiresNoInput by boolean("RequiresNoInput", false) { left }
         .describe("Only click when you are not manually clicking.")
@@ -88,7 +92,7 @@ object AutoClicker : Module("AutoClicker", Category.COMBAT, Category.SubCategory
     init {
         moveValues(clickGroup,
             "SimulateDoubleClicking", "CPS", "HurtTime", "Right", "Left")
-        moveValues(jitterGroup, "Jitter", "ClickPattern")
+        moveValues(jitterGroup, "Jitter", "ClickPattern", "DensitySpikes", "DensitySpikeStrength")
         moveValues(leftInputGroup,
             "RequiresNoInput", "MaxAngleDifference", "Range", "OnlyBlock")
         moveValues(rightClickGroup, "OnlyBlocks")
@@ -212,12 +216,19 @@ object AutoClicker : Module("AutoClicker", Category.COMBAT, Category.SubCategory
     fun canItemBlock() = mc.thePlayer.heldItem?.itemUseAction in arrayOf(EnumAction.BLOCK)
 
     private fun handleLeftClick(time: Long, doubleClick: Int) {
+        if (SmartClicking.isSuppressingClicks()) return
         if (target != null && target!!.hurtTime > hurtTime) return
 
-        repeat(1 + doubleClick) {
+        val perfectExtra = PerfectHit.extraClicksForFrame(
+            manualAttackHeld = false,
+            autoclickerLeftHeld = true,
+        )
+
+        repeat(1 + doubleClick + perfectExtra) {
             KeyBinding.onTick(mc.gameSettings.keyBindAttack.keyCode)
         }
 
+        SmartClicking.noteEntityAttack()
         leftLastSwing = time
         leftDelay = generateNewClickTime(leftClicker)
     }
@@ -234,7 +245,12 @@ object AutoClicker : Module("AutoClicker", Category.COMBAT, Category.SubCategory
     fun generateNewClickTime(clicker: Clicker = leftClicker): Int {
         val shaped = clicker.nextDelay(clickPattern, cps.first, cps.last)
 
-        val jittered = if (jitter) (shaped + RandomUtils.nextInt(-8, 9)) else shaped
+        var jittered = if (jitter) (shaped + RandomUtils.nextInt(-8, 9)) else shaped
+
+        if (densitySpikes) {
+            val factor = 1.0 - densitySpikeStrength / 200.0
+            jittered = (jittered * factor).toInt().coerceAtLeast(1)
+        }
 
         val blocking = mc.thePlayer?.let { it.isUsingItem && canItemBlock() } == true
         val slowed = if (blocking) (jittered * RandomUtils.nextDouble(1.1, 1.4)).toInt() else jittered

@@ -59,25 +59,6 @@ object AnticheatModeAdvisor {
         ),
         AnticheatProfile.GRIM to Compatibility(
             listOf("Grim", "GrimC03", "Legit"),
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
             listOf("Grim1.17", "Grim117", "GrimC07", "GrimVertical", "GrimDamage", "Karhu", "Minemen", "Sentinel", "Jump")
         ),
         AnticheatProfile.VULCAN to Compatibility(

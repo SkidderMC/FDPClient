@@ -15,7 +15,6 @@ import net.minecraft.network.play.client.C03PacketPlayer
 import net.minecraft.potion.Potion
 import kotlin.math.sqrt
 
-// Ported for FDPClient (community port)
 object VulcanOnGround : SpeedMode("VulcanOnGround") {
     private var spoofingAirGround = false
 

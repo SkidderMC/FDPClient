@@ -11,7 +11,6 @@ import net.ccbluex.liquidbounce.utils.extensions.isMoving
 import net.ccbluex.liquidbounce.utils.movement.MovementUtils.speed
 import net.ccbluex.liquidbounce.utils.timing.MSTimer
 
-// Ported for FDPClient (community port)
 object Intave1477 : NoWebMode("Intave1477") {
     private var wasInWeb = false
     private val webTimer = MSTimer()

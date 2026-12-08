@@ -98,6 +98,45 @@ object ClickPatterns {
         }
     }
 
+    val SMART: ClickPattern = object : ClickPattern {
+        override fun fill(clickArray: IntArray, cps: IntRange) {
+            val clicks = cps.random().coerceAtLeast(1)
+            val hurtBuckets = intArrayOf(2, 4, clicks.coerceAtMost(clickArray.size / 3 + 1))
+            var index = 0
+
+            hurtBuckets.forEach { bucket ->
+                repeat(bucket.coerceAtLeast(0)) {
+                    val slot = (index * 3) % clickArray.size
+                    clickArray[slot]++
+                    index++
+                }
+            }
+
+            while (clickArray.sum() < clicks) {
+                clickArray[clickArray.indices.random()]++
+            }
+        }
+    }
+
+    val DENSITY: ClickPattern = object : ClickPattern {
+        override fun fill(clickArray: IntArray, cps: IntRange) {
+            val clicks = cps.random()
+            var produced = 0
+            var tick = 0
+
+            while (produced < clicks && tick < clickArray.size) {
+                val burst = RandomUtils.nextInt(1, 4)
+                repeat(burst.coerceAtMost(clicks - produced)) {
+                    if (tick in clickArray.indices) {
+                        clickArray[tick]++
+                        produced++
+                    }
+                }
+                tick += RandomUtils.nextInt(1, 4)
+            }
+        }
+    }
+
     val NORMAL_DISTRIBUTION: ClickPattern = object : ClickPattern {
         override fun fill(clickArray: IntArray, cps: IntRange) {
             val bands = arrayOf(
@@ -132,7 +171,9 @@ object ClickPatterns {
         "DoubleClick" to DOUBLE_CLICK,
         "Drag" to DRAG,
         "Butterfly" to BUTTERFLY,
-        "NormalDistribution" to NORMAL_DISTRIBUTION
+        "NormalDistribution" to NORMAL_DISTRIBUTION,
+        "Smart" to SMART,
+        "Density" to DENSITY,
     )
 
     val names: Array<String> = registry.keys.toTypedArray()

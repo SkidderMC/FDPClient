@@ -3,7 +3,6 @@
  * A free open source mixin-based injection hacked client for Minecraft using Minecraft Forge.
  * https://github.com/SkidderMC/FDPClient/
  */
-// Ported for FDPClient (community port)
 package net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.polar
 
 import net.ccbluex.liquidbounce.event.BlockBBEvent
@@ -103,7 +102,7 @@ object Polar1 : FlyMode("Polar1") {
                 startY = player.posY
                 initDelayTimer.reset()
             } else {
-                chat("§cInvalid starting pos for Polar1. Please build two blocks up with air to all sites.")
+                chat("Â§cInvalid starting pos for Polar1. Please build two blocks up with air to all sites.")
                 Flight.state = false
                 return
             }
@@ -231,7 +230,7 @@ object Polar1 : FlyMode("Polar1") {
         if (slot != null) {
             waterBucketSlot = slot - 36
         } else {
-            chat("§cYou need a water bucket in your hotbar. Fly disabled.")
+            chat("Â§cYou need a water bucket in your hotbar. Fly disabled.")
             waterBucketSlot = -2
             Flight.state = false
         }

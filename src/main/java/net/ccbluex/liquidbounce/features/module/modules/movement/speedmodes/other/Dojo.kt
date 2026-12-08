@@ -12,7 +12,6 @@ import net.ccbluex.liquidbounce.utils.extensions.isMoving
 import net.ccbluex.liquidbounce.utils.extensions.tryJump
 import net.ccbluex.liquidbounce.utils.movement.MovementUtils.speed
 
-// Ported for FDPClient (community port)
 object Dojo : SpeedMode("Dojo") {
     override fun onUpdate() {
         val player = mc.thePlayer ?: return

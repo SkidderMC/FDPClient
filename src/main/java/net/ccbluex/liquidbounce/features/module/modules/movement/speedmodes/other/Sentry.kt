@@ -12,7 +12,6 @@ import net.ccbluex.liquidbounce.utils.extensions.isMoving
 import net.ccbluex.liquidbounce.utils.movement.MovementUtils.speed
 import net.ccbluex.liquidbounce.utils.movement.MovementUtils.strafe
 
-// Ported for FDPClient (community port)
 object Sentry : SpeedMode("Sentry") {
     private var airTicks = 0
 

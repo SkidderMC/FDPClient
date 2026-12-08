@@ -21,7 +21,6 @@ import net.minecraft.util.BlockPos
 import net.minecraft.util.Vec3
 import kotlin.math.min
 
-// Ported for FDPClient (community port)
 object IntaveBoat : LongJumpMode("IntaveBoat") {
     private var attachedToBoat = false
     private var boostTicks = 0

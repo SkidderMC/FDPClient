@@ -10,7 +10,6 @@ import net.ccbluex.liquidbounce.features.module.modules.movement.speedmodes.Spee
 import net.ccbluex.liquidbounce.utils.movement.MovementUtils
 import kotlin.math.sqrt
 
-// Ported for FDPClient (community port)
 object VulcanYPort : SpeedMode("VulcanYPort") {
     private var activeMoveTicks = 0
 

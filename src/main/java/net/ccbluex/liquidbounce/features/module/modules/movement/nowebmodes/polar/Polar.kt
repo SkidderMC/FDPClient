@@ -9,7 +9,6 @@ import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.NoWe
 import net.ccbluex.liquidbounce.utils.extensions.isMoving
 import net.ccbluex.liquidbounce.utils.movement.MovementUtils.strafe
 
-// Ported for FDPClient (community port)
 object Polar : NoWebMode("Polar") {
     private var webTicks = 0
 

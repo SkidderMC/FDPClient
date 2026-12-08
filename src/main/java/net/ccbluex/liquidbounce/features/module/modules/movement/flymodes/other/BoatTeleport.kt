@@ -3,7 +3,6 @@
  * A free open source mixin-based injection hacked client for Minecraft using Minecraft Forge.
  * https://github.com/SkidderMC/FDPClient/
  */
-// Ported for FDPClient (community port)
 package net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.other
 
 import net.ccbluex.liquidbounce.event.EventState
@@ -31,9 +30,9 @@ object BoatTeleport : FlyMode("BoatTeleport") {
         teleportTicks = 0
 
         if (flyHelpMessage) {
-            chat("§71. Toggle Fly")
-            chat("§72. Look at boat (in hit reach)")
-            chat("§73. Enjoy flying")
+            chat("Â§71. Toggle Fly")
+            chat("Â§72. Look at boat (in hit reach)")
+            chat("Â§73. Enjoy flying")
         }
     }
 

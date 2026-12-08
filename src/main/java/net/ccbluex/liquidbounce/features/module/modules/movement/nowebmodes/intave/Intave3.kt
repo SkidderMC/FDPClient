@@ -9,7 +9,6 @@ import net.ccbluex.liquidbounce.features.module.modules.movement.NoWeb
 import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.NoWebMode
 import net.ccbluex.liquidbounce.utils.movement.MovementUtils.speed
 
-// Ported for FDPClient (community port)
 object Intave3 : NoWebMode("Intave3") {
     override fun onUpdate() {
         val player = mc.thePlayer ?: return

@@ -11,7 +11,6 @@ import net.ccbluex.liquidbounce.utils.inventory.SilentHotbar
 import net.ccbluex.liquidbounce.utils.movement.MovementUtils.speed
 import net.minecraft.item.ItemBow
 
-// Ported for FDPClient (community port)
 object Minemen : LongJumpMode("Minemen") {
     private var chargingBow = true
     private var chargeTicks = 0

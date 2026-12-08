@@ -71,7 +71,6 @@ private val VELOCITY_MODES = arrayOf(
     "Click", "BlocksMC", "GrimVertical", "AttackReduce", "Spoof", "Tick", "AAC4Reduce", "AAC5Reduce",
     "AAC5.2.0", "AAC5.2.0Combat", "Cancel", "Minemen", "Phase", "SideStrafe", "Polar", "Sentinel",
     "Watchdog",
-    // Ported for FDPClient (community port)
     "Grim117", "Intave13", "IntavePolarFlag", "PolarBlock", "Karhu", "Fence", "Ladder"
 )
 
@@ -321,7 +320,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     private val swingMode by choices("SwingMode", arrayOf("Off", "Normal", "Packet"), "Normal") { mode == "Click" }
         .describe("How to swing when clicking in Click mode.")
 
-    // Ported for FDPClient (community port)
     private val intavePolarFlagPolar by boolean("IntavePolarFlag-Polar", false) { mode == "IntavePolarFlag" }
         .describe("Wait for two transaction packets before flushing the queue.")
     private val ladderXZOnly by boolean("LadderXZOnly", true) { mode == "Ladder" }
@@ -537,7 +535,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     private var canSpoof = false
     private var sideStrafePos: BlockPos? = null
 
-    // Ported for FDPClient (community port)
     private var grim117LastSetbackTick = 0
     private var grim117CancelStage = 0
     private var karhuStrafeCounter = 0
@@ -1036,7 +1033,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
                 }
             }
 
-            // Ported for FDPClient (community port)
             "intave13" -> {
                 if (thePlayer.hurtTime != 0 && thePlayer.fallDistance < 3f && thePlayer.isCollidedHorizontally) {
                     MovementUtils.strafe(0.195f)
@@ -1237,7 +1233,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
      * updates and corrections for the whole window and replayed them as one burst, which is what
      * desynchronised the client and produced the off-path movement the checks reacted to.
      */
-    // Ported for FDPClient (community port)
     val onIntavePolarFlagPacket = handler<PacketEvent>(priority = 4) { event ->
         if (mode != "IntavePolarFlag" || !handleEvents() || event.eventType != EventState.RECEIVE) {
             return@handler
@@ -1437,7 +1432,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         if (event.isCancelled)
             return@handler
 
-        // Ported for FDPClient (community port)
         if (mode == "Grim117" && packet is S08PacketPlayerPosLook) {
             grim117LastSetbackTick = thePlayer.ticksExisted
         }
@@ -2316,7 +2310,7 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
      *
      *   delay knockback  ->  release  ->  jump min-max delay  ->  jump
      *
-     * This is called when the hit actually reaches the client — the release tick of a hold, or the
+     * This is called when the hit actually reaches the client â€” the release tick of a hold, or the
      * tick the packet arrives in when the delay is not used. The jump min-max delay is therefore
      * always measured from the moment the knockback is on the client, never from the moment the
      * packet was received, so a held hit cannot spend its jump delay while it is still withheld.
@@ -2922,7 +2916,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             }
         }
 
-        // Ported for FDPClient (community port)
         if (mode == "Fence" && player.hurtTime != 0) {
             virtualFenceBoxes[BlockPos(event.x, event.y, event.z)]?.let { box ->
                 event.boundingBox = box
@@ -3025,7 +3018,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         }.minByOrNull { player.getDistanceToEntityBox(it) }
     }
 
-    // Ported for FDPClient (community port)
 
     private fun flushIntavePolarQueuedPackets() {
         if (intavePolarQueuedPackets.isEmpty()) {
