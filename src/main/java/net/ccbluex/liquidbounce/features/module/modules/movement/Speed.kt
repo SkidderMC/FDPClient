@@ -88,6 +88,8 @@ object Speed : Module("Speed", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
         VerusFHop,
         VerusLowHop,
         VerusLowHopNew,
+        VerusLowHopAlt,
+        VerusGroundSpeed,
         LatestVerusHop,
         VerusSpeeds,
 
@@ -349,6 +351,11 @@ object Speed : Module("Speed", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
 
     // VerusSpeed
     val verusSpeed by choices("Verus-Mode", arrayOf("OldHop", "Float", "Ground", "YPort", "YPort2"), "OldHop")  { mode.get() == "VerusSpeeds" }
+    val verusGroundDamageBoost by boolean("VerusGroundSpeed-DamageBoost", true) { mode.get() == "VerusGroundSpeed" }
+        .describe("Boost VerusGroundSpeed while hurt.")
+    val verusGroundBoostSpeed by float("VerusGroundSpeed-BoostSpeed", 0.5f, 0.1f..2f) {
+        mode.get() == "VerusGroundSpeed" && verusGroundDamageBoost
+    }.describe("Hurt-time strafe speed for VerusGroundSpeed.")
         .describe("Which Verus speed variant to use.")
     val verusYPortspeedValue by float("YPort-Speed", 0.61f, 0.1f.. 1f)  { mode.get() == "VerusSpeeds" }
         .describe("Horizontal speed for the YPort variant.")
@@ -583,7 +590,7 @@ object Speed : Module("Speed", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
             "LatestVerusHop-JumpMovementFactorWithPotion", "LatestVerusHop-JumpMovementFactorWithoutPotion",
             "LatestVerusHop-FrictionWithPotion", "LatestVerusHop-FrictionWithoutPotion",
             "LatestVerusHop-SpeedWithPotion", "LatestVerusHop-SpeedWithoutPotion", "LatestVerusHop-DamageBoost",
-            "LatestVerusHop-BoostSpeed")
+            "LatestVerusHop-BoostSpeed", "VerusGroundSpeed-DamageBoost", "VerusGroundSpeed-BoostSpeed")
 
         moveValues(vulcanGroup,
             "Vulcan-Mode", "Boost-Delay", "Ground-Boost")

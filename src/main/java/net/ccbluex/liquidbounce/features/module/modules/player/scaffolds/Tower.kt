@@ -45,7 +45,8 @@ object Tower : Configurable("Tower"), MinecraftInstance, Listenable {
             "Karhu",
             "Hypixel",
             "Vulcan2.9.0",
-            "Pulldown"
+            "Pulldown",
+            "Verus"
         ),
         "None"
     )
@@ -178,6 +179,11 @@ object Tower : Configurable("Tower"), MinecraftInstance, Listenable {
             } else if (!player.onGround) {
                 player.isAirBorne = false
                 tickTimer.reset()
+            }
+
+            "verus" -> if (player.ticksExisted % 2 == 0) {
+                fakeJump()
+                player.tryJump()
             }
 
             "motion" -> if (player.onGround) {

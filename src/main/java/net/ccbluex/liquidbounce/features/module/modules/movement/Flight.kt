@@ -30,7 +30,12 @@ import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.vanill
 import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.vanilla.DefaultVanilla
 import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.vanilla.SmoothVanilla
 import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.vanilla.Vanilla
+import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.verus.OldVerus
 import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.verus.Verus
+import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.verus.Verus1
+import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.verus.Verus2
+import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.verus.Verus3
+import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.verus.VerusCombined
 import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.verus.VerusDamage
 import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.verus.VerusGlide
 import net.ccbluex.liquidbounce.features.module.modules.movement.flymodes.vulcan.Vulcan
@@ -82,7 +87,7 @@ object Flight : Module("Flight", Category.MOVEMENT, Category.SubCategory.MOVEMEN
         Vulcan, VulcanOld, VulcanGhost,
 
         // Verus
-        Verus, VerusDamage, VerusGlide,
+        Verus, VerusDamage, VerusGlide, Verus1, Verus2, Verus3, VerusCombined, OldVerus,
 
         // Grim
         GrimFly,
@@ -267,6 +272,14 @@ object Flight : Module("Flight", Category.MOVEMENT, Category.SubCategory.MOVEMEN
         mode == "VerusDamage" && verusDamageBoostMode == "Boost3"
     }
         .describe("Take damage again to re-trigger the Boost3 fly.")
+    val verusCombinedSpeed by float("VerusCombinedSpeed", 1f, 0.1f..9f) { mode == "VerusCombined" }
+        .describe("Horizontal speed after VerusCombined receives damage.")
+    val oldVerusSpeed by float("OldVerusSpeed", 1f, 0.1f..9f) { mode == "OldVerus" }
+        .describe("Horizontal speed after OldVerus receives damage.")
+    val oldVerusOnlyOnGround by boolean("OldVerusOnlyOnGround", true) { mode == "OldVerus" }
+        .describe("Only start OldVerus self-damage while on ground.")
+    val verus3CollisionHeight by float("Verus3CollisionHeight", 1f, 0.1f..2f) { mode == "Verus3" }
+        .describe("Height of the spoofed collision floor used by Verus3.")
 
     // BlocksMC
     val stable by boolean("Stable", false) { mode == "BlocksMC" || mode == "BlocksMC2" }
@@ -353,7 +366,8 @@ object Flight : Module("Flight", Category.MOVEMENT, Category.SubCategory.MOVEMEN
 
         moveValues(verusGroup,
             "Damage", "TimerSlow", "BoostTicks", "BoostMotion", "YBoost",
-            "VerusDamageSpeed", "VerusDamageBoostMode", "VerusDamageBoost3-ReDamage")
+            "VerusDamageSpeed", "VerusDamageBoostMode", "VerusDamageBoost3-ReDamage",
+            "VerusCombinedSpeed", "OldVerusSpeed", "OldVerusOnlyOnGround", "Verus3CollisionHeight")
 
         moveValues(blocksMcGroup,
             "Stable", "TimerSlowed", "BoostSpeed", "ExtraSpeed", "StopOnLanding",

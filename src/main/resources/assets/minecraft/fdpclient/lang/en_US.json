@@ -345,6 +345,7 @@
     "module.noWeb.description": "Prevents you from getting slowed down in webs.",
     "module.nuker.description": "Breaks all blocks around you.",
     "module.packetDebugger.description": "Allows you to debug server/client packets that being sent/receive",
+    "module.panic.description": "Disables enabled modules with one keybind for a quick panic reset.",
     "module.parkour.description": "Automatically jumps when reaching the edge of a block.",
     "module.perfectHorseJump.description": "Automatically jumps when the jump bar of a horse is filled up completely.",
     "module.phase.description": "Allows you to walk through blocks.",

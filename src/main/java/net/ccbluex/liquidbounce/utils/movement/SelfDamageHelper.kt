@@ -78,6 +78,17 @@ object SelfDamageHelper {
         )
     }
 
+    /** Compact 3-packet fall damage used by Verus damage-fly variants. */
+    fun damageVerusShort(player: EntityPlayerSP) {
+        val (x, y, z) = player
+        sendPackets(
+            C04PacketPlayerPosition(x, y + 3.001, z, false),
+            C04PacketPlayerPosition(x, y, z, false),
+            C04PacketPlayerPosition(x, y, z, true),
+            triggerEvents = false,
+        )
+    }
+
     fun handleThreeJump(player: EntityPlayerSP, jumpCount: Int): Int {
         var jumps = jumpCount
         if (player.onGround) {
