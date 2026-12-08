@@ -32,11 +32,14 @@ class BlockElement(
     private var dragging = false
 
     override fun drawScreen(mouseX: Int, mouseY: Int, partialTicks: Float) {
+        val supported = setting.isSupported()
+        if (!supported) dragging = false
         val min = setting.minimum.toFloat()
         val max = setting.maximum.toFloat()
         val value = setting.get().toFloat()
 
-        if (dragging && mouseX >= x && mouseX <= x + width) {
+        val inTrack = mouseX in x..x + width
+        if (supported && dragging && inTrack) {
             var newValue = ((mouseX - x).toFloat() / width * (max - min) + min)
             newValue = max(min, min(max, newValue))
             setting.set(newValue.toInt())
@@ -44,7 +47,7 @@ class BlockElement(
 
         val percentage = (value - min) / (max - min)
         val barWidth = width * percentage
-        val categoryColor = parent.category.color
+        val categoryColor = if (supported) parent.category.color else inactiveTextColor
 
         // Draw background
         RenderUtils.yzyRectangle(
@@ -72,21 +75,26 @@ class BlockElement(
 
         font?.drawString(
             setting.name,
-            (x + 1).toFloat(),
+            (x + if (supported) 1 else 11).toFloat(),
             y + (height / 4.0f) + 0.5f,
-            -1
+            if (supported) -1 else inactiveTextColor.rgb
         )
 
         font?.drawString(
             displayText,
             (x + width - 3 - font.getWidth(displayText)).toFloat(),
             y + (height / 4.0f) + 0.5f,
-            Color(0xD2D2D2).rgb
+            if (supported) Color(0xD2D2D2).rgb else inactiveTextColor.rgb
         )
+        if (!supported) {
+            drawInactiveOverlay(x, y, width, height)
+            drawInactiveMark(x + 2, y + 2)
+        }
+
     }
 
     override fun mouseClicked(mouseX: Int, mouseY: Int, button: Int) {
-        if (isHovering(mouseX, mouseY)) {
+        if (setting.isSupported() && isHovering(mouseX, mouseY)) {
             dragging = true
         }
     }

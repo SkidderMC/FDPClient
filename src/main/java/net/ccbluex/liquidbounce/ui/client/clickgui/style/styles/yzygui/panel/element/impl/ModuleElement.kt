@@ -8,7 +8,6 @@ import net.ccbluex.liquidbounce.utils.input.safeKeyName
 
 import net.ccbluex.liquidbounce.FDPClient
 import net.ccbluex.liquidbounce.features.module.Module
-import net.ccbluex.liquidbounce.ui.client.clickgui.style.core.ValueDispatcher
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.yzygui.category.yzyCategory
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.yzygui.font.renderer.FontRenderer
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.yzygui.panel.Panel
@@ -32,6 +31,7 @@ import net.ccbluex.liquidbounce.config.CurveValue
 import net.ccbluex.liquidbounce.config.Value
 import net.ccbluex.liquidbounce.config.Configurable
 import net.ccbluex.liquidbounce.utils.render.RenderPrimitives.drawRect
+import net.ccbluex.liquidbounce.utils.render.RenderPrimitives
 import net.ccbluex.liquidbounce.utils.render.RenderUtils.drawBorder
 import org.lwjgl.input.Keyboard
 import java.awt.Color
@@ -168,7 +168,7 @@ class ModuleElement(
             if (isExtended && module.state) moduleColor.rgb else textColor.rgb
         )
 
-        if (ValueDispatcher.visibleDeep(module).isNotEmpty()) {
+        if (activeElements().isNotEmpty()) {
             val indicator = if (isExtended) "▼" else "▶"
             font.drawString(
                 indicator,
@@ -194,17 +194,24 @@ class ModuleElement(
 
         if (isExtended) {
             activeElements().forEach { (element, _) -> element.drawScreen(mouseX, mouseY, partialTicks) }
+            drawTooltips(mouseX, mouseY, font)
+        }
+    }
 
-            activeElements().forEach { (element, value) ->
-                val description = value.description
-                if (description != null && element.isHovering(mouseX, mouseY)) {
-                    drawValueTooltip(description, mouseX, mouseY, font)
+    private fun drawTooltips(mouseX: Int, mouseY: Int, font: FontRenderer) {
+        for ((element, value) in activeElements()) {
+            if (element is GroupElement) {
+                element.drawHoveredTooltip(mouseX, mouseY, font)
+            } else {
+                val tooltip = value.unsupportedReason ?: value.description
+                if (tooltip != null && element.isHovering(mouseX, mouseY)) {
+                    drawValueTooltip(tooltip, mouseX, mouseY, font)
                 }
             }
         }
     }
 
-    private fun drawValueTooltip(text: String, mouseX: Int, mouseY: Int, font: FontRenderer) {
+    internal fun drawValueTooltip(text: String, mouseX: Int, mouseY: Int, font: FontRenderer) {
         val boxWidth = font.getWidth(text) + 6
         val boxHeight = 12f
         val tipX = (mouseX + 8).toFloat()
@@ -231,7 +238,7 @@ class ModuleElement(
                     if (isBindingSelection) {
                         // Cancel bind selection
                         isBindingSelection = false
-                    } else if (ValueDispatcher.visibleDeep(module).isNotEmpty()) {
+                    } else if (activeElements().isNotEmpty()) {
                         isExtended = !isExtended
                         FDPClient.guiManager.moduleExtendeds[module.name] = isExtended
                     }
@@ -288,14 +295,44 @@ class ModuleElement(
         elements.zip(elementValues).filter { (element, value) -> isElementVisible(element, value) }
 }
 
+private val inactiveOverlayColor = Color(0, 0, 0, 80)
+private val inactiveMarkColor = Color(0xA0A0A0)
+internal val inactiveTextColor = Color(0x929292)
+
+internal fun drawInactiveOverlay(x: Int, y: Int, width: Int, height: Int) {
+    drawRect(
+        x.toFloat(), y.toFloat(),
+        (x + width).toFloat(), (y + height).toFloat(),
+        inactiveOverlayColor.rgb
+    )
+}
+
+internal fun drawInactiveMark(x: Int, y: Int) {
+    val left = x.toFloat()
+    val top = y.toFloat()
+    val color = inactiveMarkColor.rgb
+
+    RenderPrimitives.batch {
+        drawRect(left + 2f, top, left + 5f, top + 1f, color)
+        drawRect(left + 1f, top + 1f, left + 2f, top + 2f, color)
+        drawRect(left + 5f, top + 1f, left + 6f, top + 2f, color)
+        drawRect(left, top + 2f, left + 1f, top + 5f, color)
+        drawRect(left + 6f, top + 2f, left + 7f, top + 5f, color)
+        drawRect(left + 1f, top + 5f, left + 2f, top + 6f, color)
+        drawRect(left + 5f, top + 5f, left + 6f, top + 6f, color)
+        drawRect(left + 2f, top + 6f, left + 5f, top + 7f, color)
+        drawRect(left + 2f, top + 4f, left + 3f, top + 5f, color)
+        drawRect(left + 3f, top + 3f, left + 4f, top + 4f, color)
+        drawRect(left + 4f, top + 2f, left + 5f, top + 3f, color)
+    }
+}
+
 /**
- * A value should render when it passes its own support gate, and - for a nested
- * group - only when it actually has something visible inside, so groups whose
- * children are all gated off for the current mode/style disappear instead of
- * leaving an empty header.
+ * Rendering is independent of support: only hidden or excluded values disappear,
+ * while unsupported values remain in the layout in a muted, read-only state.
  */
 private fun isElementVisible(element: PanelElement, value: Value<*>): Boolean =
-    value.shouldRender() && (element !is GroupElement || element.hasVisibleContent())
+    value.shouldDisplay() && (element !is GroupElement || element.hasVisibleContent())
 
 /**
  * Dynamic on-screen height of a panel element, accounting for the elements that
@@ -360,10 +397,41 @@ class GroupElement(
         }
     }
 
+    fun drawHoveredTooltip(mouseX: Int, mouseY: Int, font: FontRenderer): Boolean {
+        if (group.groupExpanded && drawChildHoveredTooltip(mouseX, mouseY, font)) return true
+
+        if (mouseX in x..x + width && mouseY in y until y + HEADER_HEIGHT) {
+            val tooltip = group.unsupportedReason ?: group.description
+            if (tooltip != null) {
+                moduleElement.drawValueTooltip(tooltip, mouseX, mouseY, font)
+                return true
+            }
+        }
+
+        return false
+    }
+
+    private fun drawChildHoveredTooltip(mouseX: Int, mouseY: Int, font: FontRenderer): Boolean {
+        layoutChildren()
+        for ((element, value) in activeChildren()) {
+            if (element is GroupElement) {
+                if (element.drawHoveredTooltip(mouseX, mouseY, font)) return true
+            } else {
+                val tooltip = value.unsupportedReason ?: value.description
+                if (tooltip != null && element.isHovering(mouseX, mouseY)) {
+                    moduleElement.drawValueTooltip(tooltip, mouseX, mouseY, font)
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     override fun drawScreen(mouseX: Int, mouseY: Int, partialTicks: Float) {
         height = getActualHeight()
 
         val font: FontRenderer = FDPClient.customFontManager["lato-bold-15"] ?: return
+        val supported = group.isSupported()
 
         val accent = yzyCategory.of(moduleElement.module.category)?.color ?: Color(90, 120, 255)
 
@@ -381,9 +449,9 @@ class GroupElement(
 
         font.drawString(
             group.name,
-            (x + 5).toFloat(),
+            (x + if (supported) 5 else 15).toFloat(),
             y + (HEADER_HEIGHT / 4.0f) + 0.5f,
-            Color(0xF2F2F2).rgb
+            if (supported) Color(0xF2F2F2).rgb else inactiveTextColor.rgb
         )
 
         val indicator = if (group.groupExpanded) "▼" else "▶"
@@ -391,8 +459,13 @@ class GroupElement(
             indicator,
             (x + width - font.getWidth(indicator) - 4).toFloat(),
             y + (HEADER_HEIGHT / 4.0f) + 0.5f,
-            accent.rgb
+            if (supported) accent.rgb else inactiveTextColor.rgb
         )
+
+        if (!supported) {
+            drawInactiveOverlay(x, y, width, HEADER_HEIGHT)
+            drawInactiveMark(x + 4, y + 3)
+        }
 
         if (group.groupExpanded) {
             layoutChildren()
@@ -446,6 +519,7 @@ class FileElement(
 ) : PanelElement(parent, x, y, width, height) {
 
     override fun drawScreen(mouseX: Int, mouseY: Int, partialTicks: Float) {
+        val supported = setting.isSupported()
         RenderUtils.yzyRectangle(
             x.toFloat(), y.toFloat(),
             width.toFloat(), height.toFloat(),
@@ -456,9 +530,9 @@ class FileElement(
 
         font?.drawString(
             setting.name,
-            (x + 1).toFloat(),
+            (x + if (supported) 1 else 11).toFloat(),
             y + (height / 4.0f) + 0.5f,
-            -1
+            if (supported) -1 else inactiveTextColor.rgb
         )
 
         val displayText = setting.shortName
@@ -467,12 +541,17 @@ class FileElement(
             displayText,
             (x + width - textWidth - 10).toFloat(),
             y + (height / 4.0f) + 0.5f,
-            Color(0xD2D2D2).rgb
+            if (supported) Color(0xD2D2D2).rgb else inactiveTextColor.rgb
         )
+        if (!supported) {
+            drawInactiveOverlay(x, y, width, height)
+            drawInactiveMark(x + 2, y + 2)
+        }
+
     }
 
     override fun mouseClicked(mouseX: Int, mouseY: Int, button: Int) {
-        if (isHovering(mouseX, mouseY) && button == 0) {
+        if (setting.isSupported() && isHovering(mouseX, mouseY) && button == 0) {
             setting.openDialog()
         }
     }

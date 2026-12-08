@@ -106,6 +106,7 @@ object NextGenClickGuiBridge : MinecraftInstance {
         runOnMinecraftThread {
             for (setting in settings) {
                 val settingObject = setting.asJsonObject
+                if (settingObject.get("supported")?.asBoolean == false) continue
                 val valueName = settingObject.get("name")?.asString ?: continue
                 if (valueName == MODULE_BIND_SETTING_NAME) {
                     applyModuleBind(module, settingObject.get("value") ?: continue)
@@ -476,7 +477,7 @@ object NextGenClickGuiBridge : MinecraftInstance {
     }
 
     private fun settingJson(value: Value<*>): JsonObject? {
-        if (!value.shouldRender()) {
+        if (!value.shouldDisplay()) {
             return null
         }
         if (value.owner === ClickGUIModule && value.name == "Re-download Assets") {
@@ -485,7 +486,7 @@ object NextGenClickGuiBridge : MinecraftInstance {
                     "description",
                     value.description ?: "Re-download the in-game browser assets and retry the NextGen ClickGUI."
                 )
-            }
+            }.also { addSupportMetadata(it, value) }
         }
 
         val json = when (value) {
@@ -646,11 +647,9 @@ object NextGenClickGuiBridge : MinecraftInstance {
 
             // Nested group (ValueGroup / ToggleableValueGroup / ModeValueGroup are all Configurable):
             // emit a CONFIGURABLE whose children are serialized recursively, so sub-group values
-            // actually show up instead of collapsing into a single TEXT field. The group's master
-            // toggle ("Enabled") or mode ("Mode") is itself a child value, so it comes along for free,
-            // and gated-off children already drop out via shouldRender() above. When every child is
-            // gated off for the current mode/style, the group has nothing to show, so it is dropped
-            // entirely instead of leaving an empty header (recursion handles nested-empty groups too).
+            // remain inspectable, including unsupported values. When every child is hidden or
+            // excluded, the group has nothing to show, so it is dropped; recursion handles nested
+            // empty groups too.
             is Configurable -> {
                 val children = value.values.mapNotNull(::settingJson)
                 if (children.isEmpty()) return null
@@ -666,7 +665,7 @@ object NextGenClickGuiBridge : MinecraftInstance {
             "description",
             value.description ?: "Configure ${value.name.replace(NAME_BOUNDARY, " ").lowercase(Locale.ROOT)}."
         )
-        return json
+        return addSupportMetadata(json, value)
     }
 
     /** Axis descriptor for a CURVE setting; both axes span 0..1 for our normalized curve points. */
@@ -678,8 +677,14 @@ object NextGenClickGuiBridge : MinecraftInstance {
     private fun settingBase(type: String, name: String): JsonObject = JsonObject().apply {
         addProperty("valueType", type)
         addProperty("name", name)
+        addProperty("supported", true)
         add("description", JsonNull.INSTANCE)
         add("key", JsonNull.INSTANCE)
+    }
+
+    private fun addSupportMetadata(json: JsonObject, value: Value<*>): JsonObject = json.apply {
+        addProperty("supported", value.isSupported())
+        value.unsupportedReason?.let { addProperty("unsupportedReason", it) }
     }
 
     private fun range(from: Number, to: Number): JsonObject = JsonObject().apply {
@@ -722,6 +727,7 @@ object NextGenClickGuiBridge : MinecraftInstance {
 
     @Suppress("UNCHECKED_CAST")
     private fun applyValue(value: Value<*>, element: JsonElement) {
+        if (!value.isSupported()) return
         runCatching {
             when (value) {
                 is BoolValue -> value.set(element.asBoolean)
@@ -782,6 +788,7 @@ object NextGenClickGuiBridge : MinecraftInstance {
     private fun applyValues(values: List<Value<*>>, settings: JsonArray) {
         for (setting in settings) {
             val settingObject = setting.asJsonObject
+            if (settingObject.get("supported")?.asBoolean == false) continue
             val valueName = settingObject.get("name")?.asString ?: continue
             val value = values.firstOrNull { it.matchesKey(valueName) } ?: continue
             applyValue(value, settingObject.get("value") ?: continue)

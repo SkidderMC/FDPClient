@@ -19,6 +19,7 @@ import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.nlclickgui.setti
 import net.ccbluex.liquidbounce.utils.animations.Animation
 import net.ccbluex.liquidbounce.utils.animations.Direction
 import net.ccbluex.liquidbounce.utils.animations.impl.DecelerateAnimation
+import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.nlclickgui.round.RoundedUtil
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.nlclickgui.round.RoundedUtil.Companion.drawRound
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.nlclickgui.settings.ColorSetting
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.nlclickgui.settings.FontSetting
@@ -32,6 +33,7 @@ import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.nlclickgui.setti
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.nlclickgui.RenderUtil
 import net.ccbluex.liquidbounce.ui.font.Fonts
 import org.lwjgl.input.Mouse
+import org.lwjgl.opengl.GL11
 import java.awt.Color
 import java.util.function.Consumer
 import java.util.stream.Collectors
@@ -39,6 +41,11 @@ import kotlin.math.abs
 import kotlin.math.max
 
 class NlModule(var NlSub: NlSub, var module: Module, var lef: Boolean) {
+
+    companion object {
+        private val INACTIVE_OVERLAY = Color(0, 0, 0, 45)
+        private val INACTIVE_MARK = Color(143, 151, 163)
+    }
 
     var x: Int = 0
     var y: Int = 0
@@ -62,6 +69,7 @@ class NlModule(var NlSub: NlSub, var module: Module, var lef: Boolean) {
     var scrollY: Int = 0
 
     private var toggleXPosition = 0f
+    private var hoveredTooltipText: String? = null
     private var toggleYPosition = 0f
 
     var toggleAnimation: Animation = DecelerateAnimation(225, 1.0, Direction.BACKWARDS)
@@ -94,13 +102,10 @@ class NlModule(var NlSub: NlSub, var module: Module, var lef: Boolean) {
     }
 
     /**
-     * A setting renders when it passes its own support gate, and - for a nested group - only when it
-     * actually has something visible inside, so groups whose children are all gated off for the
-     * current mode/style disappear instead of leaving an empty header.
+     * Structural visibility is controlled by shouldDisplay(); support only controls editability.
      */
     fun isVisible(downward: Downward<*>): Boolean =
-        downward.setting.shouldRender() && (downward !is GroupDownward || downward.hasVisibleContent())
-
+        downward.setting.shouldDisplay() && (downward !is GroupDownward || downward.hasVisibleContent())
 
     fun calcHeight(): Int {
         var h = 30
@@ -177,33 +182,23 @@ class NlModule(var NlSub: NlSub, var module: Module, var lef: Boolean) {
         ) Direction.FORWARDS else Direction.BACKWARDS
 
 
+        hoveredTooltipText = null
         var cheigt = 42
-        var hoveredDescription: String? = null
-        for (downward in downwards.stream().filter { s: Downward<*>? -> isVisible(s!!) }
-            .collect(Collectors.toList())) {
+        for (downward in downwards) {
+            if (!isVisible(downward)) continue
+
             downward.setX(posx)
             downward.setY(calcY() + cheigt)
             val rowH = downward.rowHeight()
 
-            val description = downward.setting.description
-            if (description != null && isHovering(
-                    (getInstance().x + 100 + posx).toFloat(),
-                    (getInstance().y + (downward.y + scrollY).toInt() + 50).toFloat(),
-                    cardWidth - 10f,
-                    rowH.toFloat(),
-                    mx, my
-                )
-            ) {
-                hoveredDescription = description
-            }
-
-            cheigt += rowH
-
+            updateHoveredTooltip(downward, mx, my)
             downward.draw(mx, my)
+            drawUnsupportedState(downward)
+            cheigt += rowH
         }
         rendertoggle()
 
-        hoveredDescription?.let { drawDescriptionTooltip(it, mx, my) }
+        hoveredTooltipText?.let { drawDescriptionTooltip(it, mx, my) }
 
         if (downwards.isEmpty()) {
             Fonts.Nl.Nl_22.Nl_22!!.drawString(
@@ -213,6 +208,58 @@ class NlModule(var NlSub: NlSub, var module: Module, var lef: Boolean) {
                 if (getInstance().light) Color(95, 95, 95).rgb else -1
             )
         }
+    }
+
+    private fun visibleRowHeight(downward: Downward<*>): Int =
+        if (downward is GroupDownward) GroupDownward.HEADER_ROW else downward.rowHeight()
+
+    private fun updateHoveredTooltip(downward: Downward<*>, mx: Int, my: Int) {
+        val rowHeight = visibleRowHeight(downward)
+        val rowX = getInstance().x + 100 + downward.x
+        val rowY = (getInstance().y + (downward.y + scrollY).toInt() + 50).toFloat()
+        val indent = (downward.x - posx).coerceAtLeast(0f)
+        val rowWidth = (cardWidth - 10f - indent).coerceAtLeast(0f)
+
+        val unsupportedReason = downward.setting.unsupportedReason
+        val isHovered = isHovering(rowX, rowY, rowWidth, rowHeight.toFloat(), mx, my)
+        if (isHovered || (unsupportedReason != null && downward.hasKeyboardFocus())) {
+            hoveredTooltipText = unsupportedReason ?: downward.setting.description
+        }
+    }
+
+    private fun drawUnsupportedState(downward: Downward<*>) {
+        if (downward.setting.isSupported()) return
+
+        val rowHeight = visibleRowHeight(downward)
+        val rowX = getInstance().x + 100 + downward.x
+        val rowY = (getInstance().y + (downward.y + scrollY).toInt() + 50).toFloat()
+        val indent = (downward.x - posx).coerceAtLeast(0f)
+        val rowWidth = (cardWidth - 10f - indent).coerceAtLeast(0f)
+        RoundedUtil.drawRound(rowX, rowY, rowWidth, rowHeight.toFloat(), 1.5f, INACTIVE_OVERLAY)
+
+        val iconX = rowX + rowWidth - 9f
+        val iconY = rowY + (rowHeight - 7f) / 2f
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT or GL11.GL_LINE_BIT or GL11.GL_CURRENT_BIT)
+        RenderUtil.startRender()
+        GL11.glEnable(GL11.GL_LINE_SMOOTH)
+        GL11.glLineWidth(1f)
+        RenderUtil.color(INACTIVE_MARK)
+        GL11.glBegin(GL11.GL_LINE_LOOP)
+        GL11.glVertex2f(iconX + 3.5f, iconY + 0.5f)
+        GL11.glVertex2f(iconX + 5.6f, iconY + 1.4f)
+        GL11.glVertex2f(iconX + 6.5f, iconY + 3.5f)
+        GL11.glVertex2f(iconX + 5.6f, iconY + 5.6f)
+        GL11.glVertex2f(iconX + 3.5f, iconY + 6.5f)
+        GL11.glVertex2f(iconX + 1.4f, iconY + 5.6f)
+        GL11.glVertex2f(iconX + 0.5f, iconY + 3.5f)
+        GL11.glVertex2f(iconX + 1.4f, iconY + 1.4f)
+        GL11.glEnd()
+        GL11.glBegin(GL11.GL_LINES)
+        GL11.glVertex2f(iconX + 2f, iconY + 2f)
+        GL11.glVertex2f(iconX + 5f, iconY + 5f)
+        GL11.glEnd()
+        RenderUtil.stopRender()
+        GL11.glPopAttrib()
     }
 
     fun rendertoggle() {
@@ -268,19 +315,25 @@ class NlModule(var NlSub: NlSub, var module: Module, var lef: Boolean) {
     }
 
     fun keyTyped(typedChar: Char, keyCode: Int) {
-        downwards.forEach(Consumer { e: Downward<*>? -> e!!.keyTyped(typedChar, keyCode) })
+        downwards.forEach { downward ->
+            if (isVisible(downward) && downward.setting.isSupported()) {
+                downward.keyTyped(typedChar, keyCode)
+            }
+        }
     }
 
     fun released(mx: Int, my: Int, mb: Int) {
-        downwards.stream().filter { e: Downward<*>? -> isVisible(e!!) }
-            .forEach { e: Downward<*>? -> e!!.mouseReleased(mx, my, mb) }
+        downwards.filter(::isVisible).forEach { it.mouseReleased(mx, my, mb) }
     }
 
     fun click(mx: Int, my: Int, mb: Int) {
         if (my < y + NeverloseGui.HEADER_HEIGHT || my >= y + h) return
 
-        downwards.stream().filter { e: Downward<*>? -> isVisible(e!!) }
-            .forEach { e: Downward<*>? -> e!!.mouseClicked(mx, my, mb) }
+        downwards.filter(::isVisible).forEach { downward ->
+            if (downward.setting.isSupported() || downward is GroupDownward) {
+                downward.mouseClicked(mx, my, mb)
+            }
+        }
 
         if (isHovering(
                 toggleXPosition,
@@ -389,14 +442,13 @@ class NlModule(var NlSub: NlSub, var module: Module, var lef: Boolean) {
             )
 
             if (draggingPoint != -1) {
-                if (Mouse.isButtonDown(0)) {
+                if (!setting.isSupported() || !Mouse.isButtonDown(0)) {
+                    draggingPoint = -1
+                } else {
                     val ratio = 1f - ((mouseY - gy) / graphHeight)
                     setting.setPoint(draggingPoint, ratio.toDouble())
-                } else {
-                    draggingPoint = -1
                 }
             }
-
             val lineColor = NeverloseGui.neverlosecolor.rgb
             val samples = 32
             var prevX = gx
@@ -515,7 +567,11 @@ class NlModule(var NlSub: NlSub, var module: Module, var lef: Boolean) {
 
             if (setting.groupExpanded) {
                 layoutChildren()
-                for (child in activeChildren()) child.draw(mouseX, mouseY)
+                for (child in activeChildren()) {
+                    moduleRender.updateHoveredTooltip(child, mouseX, mouseY)
+                    child.draw(mouseX, mouseY)
+                    moduleRender.drawUnsupportedState(child)
+                }
             }
         }
 
@@ -528,20 +584,24 @@ class NlModule(var NlSub: NlSub, var module: Module, var lef: Boolean) {
             }
             if (setting.groupExpanded) {
                 layoutChildren()
-                for (child in activeChildren()) child.mouseClicked(mouseX, mouseY, mouseButton)
+                for (child in activeChildren()) {
+                    if (child.setting.isSupported() || child is GroupDownward) {
+                        child.mouseClicked(mouseX, mouseY, mouseButton)
+                    }
+                }
             }
         }
 
         override fun mouseReleased(mouseX: Int, mouseY: Int, state: Int) {
-            if (setting.groupExpanded) {
-                layoutChildren()
-                for (child in activeChildren()) child.mouseReleased(mouseX, mouseY, state)
-            }
+            layoutChildren()
+            for (child in activeChildren()) child.mouseReleased(mouseX, mouseY, state)
         }
 
         override fun keyTyped(typedChar: Char, keyCode: Int) {
             if (!setting.groupExpanded) return
-            for (child in activeChildren()) child.keyTyped(typedChar, keyCode)
+            for (child in activeChildren()) {
+                if (child.setting.isSupported()) child.keyTyped(typedChar, keyCode)
+            }
         }
     }
 }

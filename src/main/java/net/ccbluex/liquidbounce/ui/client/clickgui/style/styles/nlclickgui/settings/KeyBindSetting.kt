@@ -69,4 +69,6 @@ class KeyBindSetting(setting: KeyBindValue, moduleRender: NlModule) : Downward<K
         }
         binding = false
     }
+
+    override fun hasKeyboardFocus(): Boolean = binding
 }

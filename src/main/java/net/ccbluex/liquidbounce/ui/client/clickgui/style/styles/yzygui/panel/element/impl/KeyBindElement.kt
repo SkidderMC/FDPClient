@@ -30,6 +30,8 @@ class KeyBindElement(
     private var binding = false
 
     override fun drawScreen(mouseX: Int, mouseY: Int, partialTicks: Float) {
+        val supported = setting.isSupported()
+        if (!supported) binding = false
         val font: FontRenderer = FDPClient.customFontManager["lato-bold-15"] ?: return
 
         RenderUtils.yzyRectangle(
@@ -40,9 +42,9 @@ class KeyBindElement(
 
         font.drawString(
             setting.name,
-            (x + 1).toFloat(),
+            (x + if (supported) 1 else 11).toFloat(),
             y + (height / 4.0f) + 0.5f,
-            -1
+            if (supported) -1 else inactiveTextColor.rgb
         )
 
         val keyText = if (binding) "..." else setting.keyName
@@ -50,12 +52,17 @@ class KeyBindElement(
             keyText,
             (x + width - font.getWidth(keyText) - 1).toFloat(),
             y + (height / 4.0f) + 0.5f,
-            Color(0xD2D2D2).rgb
+            if (supported) Color(0xD2D2D2).rgb else inactiveTextColor.rgb
         )
+        if (!supported) {
+            drawInactiveOverlay(x, y, width, height)
+            drawInactiveMark(x + 2, y + 2)
+        }
+
     }
 
     override fun mouseClicked(mouseX: Int, mouseY: Int, button: Int) {
-        if (isHovering(mouseX, mouseY) && button == 0) {
+        if (setting.isSupported() && isHovering(mouseX, mouseY) && button == 0) {
             binding = !binding
         }
     }
@@ -63,6 +70,10 @@ class KeyBindElement(
     override fun mouseReleased(mouseX: Int, mouseY: Int, state: Int) {}
 
     override fun keyTyped(character: Char, code: Int) {
+        if (!setting.isSupported()) {
+            binding = false
+            return
+        }
         if (!binding) return
         if (code == Keyboard.KEY_SPACE || code == Keyboard.KEY_ESCAPE || code == Keyboard.KEY_DELETE) {
             setting.set(Keyboard.KEY_NONE)

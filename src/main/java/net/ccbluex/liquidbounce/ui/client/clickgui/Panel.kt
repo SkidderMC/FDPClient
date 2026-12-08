@@ -13,6 +13,7 @@ import net.ccbluex.liquidbounce.features.module.modules.client.ClickGUIModule.sc
 import net.ccbluex.liquidbounce.ui.client.clickgui.ClickGui.clamp
 import net.ccbluex.liquidbounce.ui.client.clickgui.elements.Element
 import net.ccbluex.liquidbounce.ui.client.clickgui.elements.ModuleElement
+import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.BlackStyle
 import net.ccbluex.liquidbounce.utils.client.MinecraftInstance
 import net.minecraft.client.gui.ScaledResolution
 import net.minecraftforge.fml.relauncher.Side
@@ -43,7 +44,10 @@ class Panel(
 
         val settingsWidth =
             if (open || ClickGui.search.active) displayedElements().filterIsInstance<ModuleElement>()
-                .maxOfOrNull { if (it.showSettings) it.settingsWidth else 0 } ?: 0
+                .maxOfOrNull {
+                    if (it.showSettings) it.settingsWidth + (if (clickGui.style is BlackStyle) it.settingsMarkerPadding else 0)
+                    else 0
+                } ?: 0
             else 0
 
         return value.clamp(0, (ScaledResolution(mc).scaledWidth / scale - width - settingsWidth).roundToInt())

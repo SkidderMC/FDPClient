@@ -96,7 +96,7 @@ object ValueDispatcher {
      * Values of [configurable] that should currently be drawn.
      */
     fun visible(configurable: Configurable): List<Value<*>> =
-        configurable.values.filter { it.shouldRender() }
+        configurable.values.filter { it.shouldDisplay() }
 
     /**
      * Recursively walks every concrete value inside [configurable].
@@ -114,7 +114,7 @@ object ValueDispatcher {
 
     private fun MutableList<Value<*>>.appendValues(configurable: Configurable, visibleOnly: Boolean) {
         for (value in configurable.values) {
-            if (visibleOnly && !value.shouldRender()) {
+            if (visibleOnly && !value.shouldDisplay()) {
                 continue
             }
 

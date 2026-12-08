@@ -3,6 +3,7 @@ package net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.nlclickgui
 import net.ccbluex.liquidbounce.config.Value
 import net.minecraft.client.gui.Gui
 
+@Suppress("TooManyFunctions") // Base interaction surface shared by every Neverlose setting row.
 abstract class Downward<V : Value<*>>(var setting: V, var moduleRender: NlModule) : Gui() {
 
     var x = 0f
@@ -24,6 +25,8 @@ abstract class Downward<V : Value<*>>(var setting: V, var moduleRender: NlModule
      * row; taller controls (e.g. the curve editor) override this.
      */
     open fun rowHeight(): Int = 20
+
+    open fun hasKeyboardFocus(): Boolean = false
 
     fun getHeight(): Int = height
 

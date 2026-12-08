@@ -57,9 +57,11 @@ object ClickGUIModule : Module(
         "Color", arrayOf("Custom", "Fade", "Theme"), "Theme"
     ) { style == "Dropdown" }
         .describe("Color source for the dropdown style.")
+        .whenUnsupported("Requires Style = Dropdown")
 
     private val customColorSetting by color("CustomColor", Color(255, 255, 255)) { color == "Custom" || color == "Fade" }
         .describe("Custom accent color for the ClickGUI.")
+        .whenUnsupported("Requires Color = Custom or Fade")
 
     var scale by float("Scale", 1.0f, 0.5f..1.5f)
         .describe("Overall size of the ClickGUI.")
@@ -76,21 +78,28 @@ object ClickGUIModule : Module(
 
     val headerColor by boolean("Header Color", true) { style == "Dropdown" }
         .describe("Color the dropdown category headers.")
+        .whenUnsupported("Requires Style = Dropdown")
 
     val categoryOutline by boolean("Outline", true) { style == "Dropdown" }
         .describe("Draw an outline around dropdown categories.")
+        .whenUnsupported("Requires Style = Dropdown")
 
     val roundedRectRadius by float("RoundedRect-Radius", 0F, 0F..2F)  { style == "Dropdown" }
         .describe("Corner radius of dropdown panels.")
+        .whenUnsupported("Requires Style = Dropdown")
 
     val backback by boolean("Background Accent", true) { style == "Dropdown" }
         .describe("Use an accent color for the background.")
+        .whenUnsupported("Requires Style = Dropdown")
     val scrollMode by choices("Scroll Mode", arrayOf("Screen Height", "Value"), "Value")  { style == "Dropdown" }
         .describe("How the dropdown tab height is determined.")
+        .whenUnsupported("Requires Style = Dropdown")
     val colormode by choices("Setting Accent", arrayOf("White", "Color"), "Color") { style == "Dropdown" }
         .describe("Accent color used for settings.")
+        .whenUnsupported("Requires Style = Dropdown")
     val clickHeight by int("Tab Height", 250, 100.. 500) { style == "Dropdown" }
         .describe("Fixed height of the dropdown tab.")
+        .whenUnsupported("Requires Style = Dropdown")
 
     val nextGenInBrowser by boolean("Open In Browser", false) { style == "NextGen" }.onChanged { openInBrowser ->
         val activeScreen = nextGenGui?.takeIf { mc.currentScreen === it }
@@ -103,6 +112,7 @@ object ClickGUIModule : Module(
         }
     }
         .describe("Open the menu in an external browser window.")
+        .whenUnsupported("Requires Style = NextGen")
 
     private val nextGenVirtualScreens by multiSelect(
         "Virtual Screens",
@@ -110,16 +120,19 @@ object ClickGUIModule : Module(
         setOf(),
     ) { style == "NextGen" }
         .describe("Native screens rendered by the active web theme, each with an automatic native fallback.")
+        .whenUnsupported("Requires Style = NextGen")
 
     private val snapping = ToggleableValueGroup("Snapping", enabled = true) { style == "NextGen" }.apply {
+        whenUnsupported("Requires Style = NextGen")
         gatedInt("GridSize", 10, 1..100, "px")
-            .describe("Distance between grid snap points in the ClickGUI and HUD editor.")
+            .describe("Distance between grid points in the ClickGUI and HUD editor.")
     }
 
     // Momentary action: flips on, kicks off a fresh asset download/retry, then bounces back off so it
     // reads like a button. Stays visible after a failure (even from another style) so the in-game
     // browser can always be recovered, and a failed attempt's reason is shown on the NextGen fallback
     // screen via [NextGenBrowserRuntime.lastErrorLog].
+    @Suppress("UnusedPrivateProperty") // Bound into the "NextGen" group by name.
     private val redownloadAssetsValue = boolean("Re-download Assets", false) {
         style == "NextGen" || NextGenBrowserRuntime.state == NextGenBrowserRuntime.State.FAILED
     }
@@ -133,9 +146,11 @@ object ClickGUIModule : Module(
             }
             false
         }
+        .whenUnsupported("Requires NextGen style or failed browser download")
 
     // Full clean reinstall: purge every cached asset and download from scratch. For the rare case the
     // cache or manifest is corrupt; everyday recovery should use the fast "Re-download Assets" resume above.
+    @Suppress("UnusedPrivateProperty") // Bound into the "NextGen" group by name.
     private val cleanReinstallValue = boolean("Clean Reinstall", false) {
         style == "NextGen" || NextGenBrowserRuntime.state == NextGenBrowserRuntime.State.FAILED
     }
@@ -149,6 +164,7 @@ object ClickGUIModule : Module(
             }
             false
         }
+        .whenUnsupported("Requires NextGen style or failed browser download")
 
     init {
         addValue(snapping)

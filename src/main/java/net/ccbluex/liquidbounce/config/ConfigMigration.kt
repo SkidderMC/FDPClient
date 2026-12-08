@@ -10,13 +10,14 @@ import com.google.gson.JsonObject
 
 /** Versioned migration entry point plus flat-to-nested compatibility for grouped values. */
 object ConfigMigration {
-    const val CURRENT_VERSION = 1
+    const val CURRENT_VERSION = 2
 
     fun migrate(root: JsonObject, fromVersion: Int): JsonObject {
         var version = fromVersion.coerceAtLeast(0)
         while (version < CURRENT_VERSION) {
             when (version) {
                 0 -> migrateInitialSchema(root)
+                1 -> migratePacketDebuggerFilter(root)
             }
             version++
         }
@@ -46,6 +47,21 @@ object ConfigMigration {
 
     private fun direct(json: JsonObject, value: Value<*>): JsonElement? =
         json[value.name] ?: value.aliases.firstNotNullOfOrNull(json::get)
+
+    private fun migratePacketDebuggerFilter(root: JsonObject) {
+        val moduleJson = root["PacketDebugger"] as? JsonObject ?: return
+        val filterJson = moduleJson["Filter"] as? JsonObject ?: return
+        if (filterJson.has("Mode")) return
+
+        val hasSelection = filterJson.entrySet().any { containsTrueBoolean(it.value) }
+        filterJson.addProperty("Mode", if (hasSelection) "Selected" else "All")
+    }
+
+    private fun containsTrueBoolean(element: JsonElement): Boolean = when {
+        element.isJsonObject -> element.asJsonObject.entrySet().any { containsTrueBoolean(it.value) }
+        element.isJsonPrimitive && element.asJsonPrimitive.isBoolean -> element.asBoolean
+        else -> false
+    }
 
     private fun migrateInitialSchema(root: JsonObject) {
         // Version zero is the existing unversioned schema. Structural value migration is resolved

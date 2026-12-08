@@ -268,6 +268,20 @@ sealed class Value<T>(
         supportCondition = { condition(oldCondition.invoke()) }
     }
 
+    private var unsupportedReasonField: String? = null
+
+    /** Adds the hover explanation for this value while a support gate is closed. */
+    fun whenUnsupported(reason: String) = apply { unsupportedReasonField = reason }
+
+    /** Reason inherited from the nearest unsupported owner, or the reason set on this value. */
+    val unsupportedReason: String?
+        get() {
+            if (isSupported()) return null
+
+            val unsupportedOwner = owner?.takeIf { !it.isSupported() }
+            return unsupportedOwner?.unsupportedReason ?: unsupportedReasonField
+        }
+
     /**
      * Make the value able to set.
      */
@@ -279,7 +293,11 @@ sealed class Value<T>(
         set(value)
     }
 
-    fun shouldRender() = isSupported() && !excluded && !hidden
+    /** Values remain displayable when mode-gated; hidden and excluded values stay out of the UI. */
+    fun shouldDisplay() = !excluded && !hidden
+
+    /** Whether current support conditions permit this value to be effective. */
+    fun shouldRender() = isSupported() && shouldDisplay()
 
     fun resetValue() = set(default)
 }

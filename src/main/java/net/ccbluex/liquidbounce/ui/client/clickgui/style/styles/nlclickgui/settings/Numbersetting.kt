@@ -107,6 +107,7 @@ class Numbersetting(s: Value<*>, moduleRender: NlModule) : Downward<Value<*>>(s,
             NeverloseGui.neverlosecolor
         )
 
+        if (!setting.isSupported()) iloveyou = false
         if (iloveyou) {
             val percentt = SliderMath.percentFromMouse(mouseX.toDouble(), sliderX.toDouble(), 60.0)
             val newValue = SliderMath.valueFromPercent(percentt, minimum, maximum)
@@ -242,6 +243,8 @@ class Numbersetting(s: Value<*>, moduleRender: NlModule) : Downward<Value<*>>(s,
 
         super.keyTyped(typedChar, keyCode)
     }
+
+    override fun hasKeyboardFocus(): Boolean = isset
 
     fun keynumbers(keyCode: Int): Boolean {
         return (keyCode == Keyboard.KEY_0 || keyCode == Keyboard.KEY_1 || keyCode == Keyboard.KEY_2 || keyCode == Keyboard.KEY_3 || keyCode == Keyboard.KEY_4 || keyCode == Keyboard.KEY_6 || keyCode == Keyboard.KEY_5 || keyCode == Keyboard.KEY_7 || keyCode == Keyboard.KEY_8 || keyCode == Keyboard.KEY_9 || keyCode == Keyboard.KEY_PERIOD || keyCode == Keyboard.KEY_MINUS)

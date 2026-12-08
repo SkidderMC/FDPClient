@@ -85,7 +85,7 @@ class StringsSetting(setting: ListValue, moduleRender: NlModule) : Downward<List
             length
         )
 
-        if (setting.openList) {
+        if (setting.openList && setting.isSupported()) {
             GL11.glTranslatef(0f, 0f, 2f)
 
             RenderUtil.drawRoundedRect(

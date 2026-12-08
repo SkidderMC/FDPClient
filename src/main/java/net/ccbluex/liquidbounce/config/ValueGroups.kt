@@ -9,20 +9,17 @@ import net.minecraft.client.gui.FontRenderer
 import java.awt.Color
 
 /**
- * Reusable bundles of [Value]s that show and hide together.
+ * Reusable bundles of [Value]s that share a support condition.
  *
- * Both group types are themselves [Configurable]s, so they nest inside a module
- * (or any other [Configurable]) exactly like a normal value and can be registered
- * with the `+` operator. Children added through the group's own helper methods are
- * automatically wired into the existing predicate-visibility mechanism
- * ([Value.setSupport]); when the group is gated off, every child reports
- * `shouldRender() == false` and stops being editable.
+ * Both group types are [Configurable] containers and serialize their children normally.
+ * When a group is unsupported, its children remain visible in the ClickGUI but cannot
+ * be changed; hidden and excluded values remain omitted.
  *
  * Example:
  * ```
  * object ExampleModule : Module("Example", Category.MISC) {
  *
- *     // A toggleable bundle: children only show while "Particles" is enabled.
+ *     // A toggleable bundle: children are active while "Particles" is enabled.
  *     private val particles = ToggleableValueGroup("Particles", enabled = true).apply {
  *         val amount by gatedInt("Amount", 10, 1..50)
  *         val size by gatedFloat("Size", 1f, 0.5f..3f)
