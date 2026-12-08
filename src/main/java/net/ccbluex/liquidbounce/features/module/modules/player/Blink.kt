@@ -29,7 +29,7 @@ object Blink : Module("Blink", Category.PLAYER, Category.SubCategory.PLAYER_ASSI
     private val pulse by boolean("Pulse", false)
         .describe("Periodically release held packets in bursts.")
     private val pulseStyle by choices("PulseStyle", arrayOf("Time", "PulseBlink"), "Time") { pulse }
-        .describe("Time-based pulses or OpenAugustus-style move-tick pulses.")
+        .describe("Time-based pulses or move-tick pulse cycles.")
     private val pulseDelay by int("PulseDelay", 1000, 500..5000) { pulse && pulseStyle == "Time" }
         .describe("Delay between pulse releases in milliseconds.")
     private val lagTicks by intRange("LagTicks", 5..6, 1..50) { pulse && pulseStyle == "PulseBlink" }

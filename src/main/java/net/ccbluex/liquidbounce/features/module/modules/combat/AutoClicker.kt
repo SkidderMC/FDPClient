@@ -25,6 +25,7 @@ import net.minecraft.item.EnumAction
 import net.minecraft.entity.EntityLivingBase
 import net.minecraft.entity.Entity
 import net.minecraft.entity.player.EntityPlayer
+import net.ccbluex.liquidbounce.utils.timing.ClickDensitySpikeBank
 import net.ccbluex.liquidbounce.utils.timing.ClickPattern
 import net.ccbluex.liquidbounce.utils.timing.ClickPatterns
 import net.ccbluex.liquidbounce.utils.timing.Clicker
@@ -60,9 +61,16 @@ object AutoClicker : Module("AutoClicker", Category.COMBAT, Category.SubCategory
         .describe("Shape of the click-timing distribution.")
     private val clickPattern get() = ClickPatterns.byName(clickPatternName)
     private val densitySpikes by boolean("DensitySpikes", false) { clickPatternName == "Density" }
-        .describe("Apply OpenAugustus-style burst spacing on Density pattern.")
-    private val densitySpikeStrength by int("DensitySpikeStrength", 50, 0..100) { densitySpikes }
-        .describe("How strongly Density clusters clicks into bursts.")
+        .describe("Weighted spike timing for Density clicks.")
+    private val pressedSpikeGroup = Configurable("PressedSpikes")
+    private val unpressedSpikeGroup = Configurable("UnpressedSpikes")
+    private val densitySpikeBank by lazy {
+        ClickDensitySpikeBank(
+            pressedSpikeGroup,
+            unpressedSpikeGroup,
+            { densitySpikes },
+        )
+    }
 
     private val requiresNoInput by boolean("RequiresNoInput", false) { left }
         .describe("Only click when you are not manually clicking.")
@@ -92,7 +100,8 @@ object AutoClicker : Module("AutoClicker", Category.COMBAT, Category.SubCategory
     init {
         moveValues(clickGroup,
             "SimulateDoubleClicking", "CPS", "HurtTime", "Right", "Left")
-        moveValues(jitterGroup, "Jitter", "ClickPattern", "DensitySpikes", "DensitySpikeStrength")
+        moveValues(jitterGroup, "Jitter", "ClickPattern", "DensitySpikes")
+        addValues(listOf(pressedSpikeGroup, unpressedSpikeGroup))
         moveValues(leftInputGroup,
             "RequiresNoInput", "MaxAngleDifference", "Range", "OnlyBlock")
         moveValues(rightClickGroup, "OnlyBlocks")
@@ -248,8 +257,10 @@ object AutoClicker : Module("AutoClicker", Category.COMBAT, Category.SubCategory
         var jittered = if (jitter) (shaped + RandomUtils.nextInt(-8, 9)) else shaped
 
         if (densitySpikes) {
-            val factor = 1.0 - densitySpikeStrength / 200.0
-            jittered = (jittered * factor).toInt().coerceAtLeast(1)
+            val (totalMs, _) = densitySpikeBank.sampleTotalAndPressedDelay()
+            if (totalMs > 0) {
+                jittered = totalMs.coerceAtLeast(1)
+            }
         }
 
         val blocking = mc.thePlayer?.let { it.isUsingItem && canItemBlock() } == true

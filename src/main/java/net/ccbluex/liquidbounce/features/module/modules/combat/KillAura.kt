@@ -11,6 +11,8 @@ import net.ccbluex.liquidbounce.event.*
 import net.ccbluex.liquidbounce.features.module.Category
 import net.ccbluex.liquidbounce.features.module.Module
 import net.ccbluex.liquidbounce.features.module.modules.combat.Backtrack.runWithSimulatedPosition
+import net.ccbluex.liquidbounce.features.module.modules.combat.killaura.HysteresisRangeTracker
+import net.ccbluex.liquidbounce.features.module.modules.combat.killaura.RandomizedFloatSampler
 import net.ccbluex.liquidbounce.features.module.modules.movement.Flight
 import net.ccbluex.liquidbounce.features.module.modules.player.Blink
 import net.ccbluex.liquidbounce.features.module.modules.other.Fucker
@@ -127,8 +129,16 @@ object KillAura : Module("KillAura", Category.COMBAT, Category.SubCategory.COMBA
         .describe("Range reduction applied while sprinting.")
     private val rangeChance by int("RangeChance", 100, 1..100, "%")
         .describe("Chance to use the full range each roll.")
+    private val hysteresisRange by boolean("HysteresisRange", false)
+        .describe("Randomize reach with sticky expand/shrink thresholds instead of flat range rolls.")
+    private val hysteresisPreHitRange by floatRange("HysteresisPreHitRange", 3f..3.7f, 0f..8f) { hysteresisRange }
+        .describe("Sampled hit reach band used with hysteresis tracking.")
+    private val hysteresisPreAimRange by floatRange("HysteresisPreAimRange", 4f..6f, 0f..15f) { hysteresisRange }
+        .describe("Sampled pre-aim scan band used before rotations fully commit.")
     private var rolledRange = -1f
     private var rangeRollCounter = 0
+    private val preHitRangeTracker = HysteresisRangeTracker()
+    private val preAimRangeTracker = HysteresisRangeTracker()
 
     // Modes
     private val priority by choices(
@@ -444,7 +454,8 @@ object KillAura : Module("KillAura", Category.COMBAT, Category.SubCategory.COMBA
             "HitDelayTicks", "ForceFirstHit", "RespectMissCooldown", "PostRotationAttack")
 
         moveValues(rangeGroup,
-            "Range", "ScanRange", "ThroughWallsRange", "RangeSprintReduction", "RangeChance", "FOV")
+            "Range", "ScanRange", "ThroughWallsRange", "RangeSprintReduction", "RangeChance",
+            "HysteresisRange", "HysteresisPreHitRange", "HysteresisPreAimRange", "FOV")
 
         moveValues(targetFiltersGroup,
             "OnSwording", "OnScaffold", "OnDestroyBlock", "NoScaffold", "NoFly", "NoEat",
@@ -533,6 +544,10 @@ object KillAura : Module("KillAura", Category.COMBAT, Category.SubCategory.COMBA
         attackTimer.reset()
         clicker.reset()
         clicks = 0
+        if (hysteresisRange) {
+            preHitRangeTracker.reset { RandomizedFloatSampler.sample(hysteresisPreHitRange) }
+            preAimRangeTracker.reset { RandomizedFloatSampler.sample(hysteresisPreAimRange) }
+        }
 
         if (blinkAutoBlock) {
             BlinkUtils.unblink()
@@ -950,6 +965,7 @@ object KillAura : Module("KillAura", Category.COMBAT, Category.SubCategory.COMBA
 
         val thePlayer = mc.thePlayer ?: return
 
+        val hysteresisPrevious = target
         val previousTarget = target?.takeIf { stickyTarget && targetMode == "Single" }
 
         // Reset fixed target to null
@@ -958,12 +974,15 @@ object KillAura : Module("KillAura", Category.COMBAT, Category.SubCategory.COMBA
         val selectedPriority = TargetPriority.fromName(priority) ?: TargetPriority.ARMOR
         targetTracker.priorities(TargetPriority.TYPE, selectedPriority, TargetPriority.DISTANCE)
 
+        val preAimCap = hysteresisPreAimCap()
+
         if (previousTarget != null && isSelected(previousTarget, true) &&
-            thePlayer.getDistanceToEntityBox(previousTarget) <= maxRange &&
+            thePlayer.getDistanceToEntityBox(previousTarget) <= preAimCap &&
             (fov >= 180f || thePlayer.isLookingOn(previousTarget, fov.toDouble())) &&
             Backtrack.runWithNearestTrackedDistance(previousTarget) { updateRotations(previousTarget) }
         ) {
             target = previousTarget
+            refreshHysteresisRanges(hysteresisPrevious)
             return
         }
 
@@ -980,12 +999,31 @@ object KillAura : Module("KillAura", Category.COMBAT, Category.SubCategory.COMBA
             if (Backtrack.runWithNearestTrackedDistance(candidate) { updateRotations(candidate) }) candidate else null
         }?.let { selected ->
             target = selected
+            refreshHysteresisRanges(hysteresisPrevious)
             return
         }
 
         if (prevTargetEntities.isNotEmpty()) {
             prevTargetEntities.clear()
             updateTarget()
+            return
+        }
+
+        refreshHysteresisRanges(hysteresisPrevious)
+    }
+
+    private fun hysteresisPreAimCap(): Float {
+        if (!hysteresisRange) return maxRange
+        return min(preAimRangeTracker.getCurrentThreshold().toFloat(), maxRange)
+    }
+
+    private fun refreshHysteresisRanges(previous: EntityLivingBase?) {
+        if (!hysteresisRange) return
+        preHitRangeTracker.updateRange(target, previous) {
+            RandomizedFloatSampler.sample(hysteresisPreHitRange)
+        }
+        preAimRangeTracker.updateRange(target, previous) {
+            RandomizedFloatSampler.sample(hysteresisPreAimRange)
         }
     }
 
@@ -1175,9 +1213,18 @@ private fun updateHittable() {
         return
     }
 
-    val effRange = rolledRangeFor()
-
     if (shouldPrioritize()) {
+        hittable = false
+        return
+    }
+
+    val effRange = if (hysteresisRange) {
+        min(preHitRangeTracker.getCurrentThreshold().toFloat(), range)
+    } else {
+        rolledRangeFor()
+    }
+
+    if (hysteresisRange && !preHitRangeTracker.isWithinRange()) {
         hittable = false
         return
     }

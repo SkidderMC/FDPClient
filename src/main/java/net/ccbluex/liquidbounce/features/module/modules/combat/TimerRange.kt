@@ -10,6 +10,8 @@ import net.ccbluex.liquidbounce.config.Configurable
 import net.ccbluex.liquidbounce.event.*
 import net.ccbluex.liquidbounce.features.module.Category
 import net.ccbluex.liquidbounce.features.module.Module
+import net.ccbluex.liquidbounce.features.module.modules.combat.timerrange.TimerRangeV2Engine
+import net.ccbluex.liquidbounce.features.module.modules.combat.timerrange.TimerRangeV3Engine
 import net.ccbluex.liquidbounce.features.module.modules.player.Reach
 import net.ccbluex.liquidbounce.ui.client.hud.element.elements.Notification
 import net.ccbluex.liquidbounce.ui.client.hud.element.elements.Type
@@ -56,7 +58,7 @@ object TimerRange : Module("TimerRange", Category.COMBAT, Category.SubCategory.C
     // Condition to prevent getting timer speed stuck
     private var confirmAttack = false
 
-    private val timerBoostMode by choices("TimerMode", arrayOf("Normal", "Smart", "Modern"), "Modern")
+    private val timerBoostMode by choices("TimerMode", arrayOf("Normal", "Smart", "Modern", "V2", "V3"), "Modern")
     private val pointTracker = PointTracker().also { addValues(it.values) }
     private val usePointTracker by boolean("UsePointTracker", false)
         .describe("Which timer-range algorithm to use.")
@@ -140,6 +142,32 @@ object TimerRange : Module("TimerRange", Category.COMBAT, Category.SubCategory.C
     private val notificationDebug by boolean("NotificationDebug", false) { resetOnlagBack || resetOnKnockback }
         .describe("Show a notification on timer reset events.")
 
+    private val v2DynamicLagTicks by boolean("DynamicLagTicks", true) { timerBoostMode == "V2" }
+    private val v2LagTickDiff by int("LagTickDiff", 3, 0..10) { timerBoostMode == "V2" && v2DynamicLagTicks }
+    private val v2LagTicks by int("LagTicks", 1, 0..10) { timerBoostMode == "V2" && !v2DynamicLagTicks }
+    private val v2TimerTicks by int("TimerTicks", 5, 1..10) { timerBoostMode == "V2" }
+    private val v2MaxTargetHurtTime by int("MaxTargetHurttime", 3, 0..10) { timerBoostMode == "V2" }
+    private val v2Delay by int("Delay", 500, 0..4000, suffix = "ms") { timerBoostMode == "V2" }
+    private val v2Correct by boolean("Correct", false) { timerBoostMode == "V2" }
+    private val v2Dynamic by boolean("Dynamic", true) { timerBoostMode == "V2" }
+    private val v2OnlyOnGround by boolean("OnlyOnGround", false) { timerBoostMode == "V2" }
+    private val v2NotInLiquid by boolean("NotInLiquid", false) { timerBoostMode == "V2" }
+    private val v2FixMode by choices("FixMode", arrayOf("None", "Fix1", "Fix2"), "None") { timerBoostMode == "V2" }
+    private val v2Extreme by boolean("Extreme", false) { timerBoostMode == "V2" }
+    private val v2OnlyKillAura by boolean("OnlyWhileKillAura", true) { timerBoostMode == "V2" }
+    private val v2PreAimRange by float("PreAimRange", 4f, 0f..15f) { timerBoostMode == "V2" && !v2OnlyKillAura }
+    private val v2Debug by boolean("Debug", false) { timerBoostMode == "V2" }.subjective()
+
+    private val v3BlinkTicks by int("BlinkTicks", 2, 0..10) { timerBoostMode == "V3" }
+    private val v3TimerTicks by int("TimerTicksV3", 5, 1..10) { timerBoostMode == "V3" }
+    private val v3MaxTargetHurtTime by int("MaxTargetHurttimeV3", 3, 0..10) { timerBoostMode == "V3" }
+    private val v3Correct by boolean("CorrectV3", false) { timerBoostMode == "V3" }
+    private val v3Dynamic by boolean("DynamicV3", true) { timerBoostMode == "V3" }
+    private val v3Debug by boolean("DebugV3", false) { timerBoostMode == "V3" }.subjective()
+
+    private val v2Engine = TimerRangeV2Engine()
+    private val v3Engine = TimerRangeV3Engine()
+
     private val entities by EntityLookup<EntityLivingBase>()
         .filter { isSelected(it, true) }
         .filter { entity ->
@@ -161,6 +189,8 @@ object TimerRange : Module("TimerRange", Category.COMBAT, Category.SubCategory.C
     private val lagbackGroup = Configurable("Lagback")
     private val conditionsGroup = Configurable("Conditions")
     private val renderGroup = Configurable("Render")
+    private val v2Group = Configurable("V2")
+    private val v3Group = Configurable("V3")
 
     init {
         moveValues(modesGroup, "TimerMode", "UsePointTracker", "Ticks")
@@ -182,12 +212,49 @@ object TimerRange : Module("TimerRange", Category.COMBAT, Category.SubCategory.C
 
         moveValues(renderGroup, "Mark", "Outline")
 
+        moveValues(v2Group,
+            "DynamicLagTicks", "LagTickDiff", "LagTicks", "TimerTicks", "MaxTargetHurttime", "Delay",
+            "Correct", "Dynamic", "OnlyOnGround", "NotInLiquid", "FixMode", "Extreme",
+            "OnlyWhileKillAura", "PreAimRange", "Debug")
+        moveValues(v3Group,
+            "BlinkTicks", "TimerTicksV3", "MaxTargetHurttimeV3", "CorrectV3", "DynamicV3", "DebugV3")
+
         addValues(listOf(
             modesGroup, rangeGroup, timerGroup, predictionGroup, lagbackGroup,
-            conditionsGroup, renderGroup,
+            conditionsGroup, renderGroup, v2Group, v3Group,
         ))
     }
+
+    private fun v2Settings() = TimerRangeV2Engine.Settings(
+        dynamicLagTicks = v2DynamicLagTicks,
+        lagTickDiff = v2LagTickDiff,
+        lagTicks = v2LagTicks,
+        timerTicks = v2TimerTicks,
+        maxTargetHurtTime = v2MaxTargetHurtTime,
+        cooldownMs = v2Delay,
+        correct = v2Correct,
+        dynamic = v2Dynamic,
+        onlyOnGround = v2OnlyOnGround,
+        notInLiquid = v2NotInLiquid,
+        fixMode = v2FixMode,
+        extreme = v2Extreme,
+        onlyWhileKillAura = v2OnlyKillAura,
+        preAimRange = v2PreAimRange,
+        debug = v2Debug,
+    )
+
+    private fun v3Settings() = TimerRangeV3Engine.Settings(
+        blinkTicks = v3BlinkTicks,
+        timerTicks = v3TimerTicks,
+        maxTargetHurtTime = v3MaxTargetHurtTime,
+        correct = v3Correct,
+        dynamic = v3Dynamic,
+        debug = v3Debug,
+    )
+
     override fun onDisable() {
+        v2Engine.onDisable()
+        v3Engine.onDisable()
         shouldResetTimer()
         BlinkUtils.unblink()
 
@@ -206,7 +273,22 @@ object TimerRange : Module("TimerRange", Category.COMBAT, Category.SubCategory.C
     /**
      * Attack event (Normal & Smart Mode)
      */
+    val onGameTickExtra = handler<GameTickEvent> {
+        when (timerBoostMode) {
+            "V2" -> v2Engine.onGameTick(v2Settings())
+            "V3" -> v3Engine.onGameTick(v3Settings())
+        }
+    }
+
+    val onPlayerTickExtra = handler<PlayerTickEvent> { event ->
+        when (timerBoostMode) {
+            "V2" -> v2Engine.onPlayerTick(event, v2Settings())
+            "V3" -> v3Engine.onPlayerTick(event, v3Settings())
+        }
+    }
+
     val onAttack = handler<AttackEvent> { event ->
+        if (timerBoostMode == "V2" || timerBoostMode == "V3") return@handler
         val player = mc.thePlayer ?: return@handler
 
         if (event.targetEntity !is EntityLivingBase && playerTicks >= 1) {
@@ -250,6 +332,7 @@ object TimerRange : Module("TimerRange", Category.COMBAT, Category.SubCategory.C
      * Move event (Modern Mode)
      */
     val onMove = handler<MoveEvent> {
+        if (timerBoostMode == "V2" || timerBoostMode == "V3") return@handler
         val player = mc.thePlayer ?: return@handler
 
         if (timerBoostMode != "Modern") return@handler
@@ -356,6 +439,7 @@ object TimerRange : Module("TimerRange", Category.COMBAT, Category.SubCategory.C
      * Update event
      */
     val onUpdate = handler<UpdateEvent> {
+        if (timerBoostMode == "V2" || timerBoostMode == "V3") return@handler
         // Randomize the timer & charged delay a bit, to bypass some AntiCheat
         val timerBoost = boostDelay.random()
         val charged = chargedDelay.random()
@@ -476,6 +560,17 @@ object TimerRange : Module("TimerRange", Category.COMBAT, Category.SubCategory.C
         val packet = event.packet
 
         if (mc.thePlayer == null || mc.thePlayer.isDead) return@handler
+
+        when (timerBoostMode) {
+            "V2" -> {
+                v2Engine.onPacket(event, v2Settings())
+                return@handler
+            }
+            "V3" -> {
+                v3Engine.onPacket(event)
+                return@handler
+            }
+        }
 
         if (blink) {
             if (playerTicks > 0 && !blinked) {
