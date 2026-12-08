@@ -54,11 +54,13 @@ class ColorSetting(setting: ColorValue, moduleRender: NlModule) : Downward<Color
 
         Fonts.Nl_15.drawString(hexText, hexX, previewY + 3, titleColor)
 
-        if (setting.showPicker && dragging != null) {
+        val supported = setting.isSupported()
+        if (!supported) dragging = null
+        if (supported && setting.showPicker && dragging != null) {
             updateFromMouse(mouseX, mouseY, dragging!!)
         }
 
-        if (setting.showPicker) {
+        if (setting.showPicker && supported) {
             GL11.glTranslatef(0f, 0f, 2f)
             drawPicker(mouseX, mouseY, previewX, previewY + 20)
             GL11.glTranslatef(0f, 0f, -2f)

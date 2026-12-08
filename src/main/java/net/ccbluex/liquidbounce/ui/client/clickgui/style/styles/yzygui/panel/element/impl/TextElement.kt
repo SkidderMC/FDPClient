@@ -31,6 +31,8 @@ class TextElement(
     private var currentText = setting.get()
 
     override fun drawScreen(mouseX: Int, mouseY: Int, partialTicks: Float) {
+        val supported = setting.isSupported()
+        syncEditingWithSupport(supported)
         val displayText = if (editing) currentText else setting.get()
         val backgroundColor = if (editing) Color(45, 45, 45) else Color(26, 26, 26)
         val borderColor = if (editing) parent.category.color else Color(60, 60, 60)
@@ -59,9 +61,9 @@ class TextElement(
 
         font?.drawString(
             setting.name,
-            (x + 1).toFloat(),
+            (x + if (supported) 1 else 11).toFloat(),
             y + (height / 4.0f) + 0.5f,
-            -1
+            if (supported) -1 else inactiveTextColor.rgb
         )
 
         val textWidth = font?.getWidth(displayText) ?: 0
@@ -70,12 +72,24 @@ class TextElement(
             finalText,
             (x + width - textWidth - 10).toFloat(),
             y + (height / 4.0f) + 0.5f,
-            if (editing) Color.WHITE.rgb else Color(0xD2D2D2).rgb
+            if (supported && editing) Color.WHITE.rgb else if (supported) Color(0xD2D2D2).rgb else inactiveTextColor.rgb
         )
+        if (!supported) {
+            drawInactiveOverlay(x, y, width, height)
+            drawInactiveMark(x + 2, y + 2)
+        }
+
+    }
+
+    private fun syncEditingWithSupport(supported: Boolean) {
+        if (!supported && editing) {
+            editing = false
+            currentText = setting.get()
+        }
     }
 
     override fun mouseClicked(mouseX: Int, mouseY: Int, button: Int) {
-        if (isHovering(mouseX, mouseY) && button == 0) {
+        if (setting.isSupported() && isHovering(mouseX, mouseY) && button == 0) {
             editing = !editing
             if (editing) {
                 currentText = setting.get()
@@ -88,6 +102,11 @@ class TextElement(
     override fun mouseReleased(mouseX: Int, mouseY: Int, state: Int) {}
 
     override fun keyTyped(character: Char, code: Int) {
+        if (!setting.isSupported()) {
+            editing = false
+            currentText = setting.get()
+            return
+        }
         if (editing) {
             when (code) {
                 Keyboard.KEY_RETURN, Keyboard.KEY_ESCAPE -> {

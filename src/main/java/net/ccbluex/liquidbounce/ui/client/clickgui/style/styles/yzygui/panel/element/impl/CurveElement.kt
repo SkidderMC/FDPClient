@@ -38,10 +38,17 @@ class CurveElement(
     private val graphH get() = (height - 14).toFloat()
 
     override fun drawScreen(mouseX: Int, mouseY: Int, partialTicks: Float) {
+        val supported = setting.isSupported()
+        if (!supported) draggingIndex = -1
         val font = FDPClient.customFontManager["lato-bold-15"]
-        val categoryColor = parent.category.color
+        val categoryColor = if (supported) parent.category.color else inactiveTextColor
 
-        font?.drawString(setting.name, (x + 1).toFloat(), y + 3f, -1)
+        font?.drawString(
+            setting.name,
+            (x + if (supported) 1 else 11).toFloat(),
+            y + 3f,
+            if (supported) -1 else inactiveTextColor.rgb
+        )
 
         val gx = graphX
         val gy = graphY
@@ -52,7 +59,7 @@ class CurveElement(
         RenderPrimitives.drawRect(gx, gy, gx + gw, gy + gh, Color(20, 20, 20).rgb)
         RenderUtils.drawBorder(gx, gy, gx + gw, gy + gh, 1f, Color(60, 60, 60).rgb)
 
-        if (draggingIndex in 0 until count) {
+        if (supported && draggingIndex in 0 until count) {
             setting.setPoint(draggingIndex, CurveEditor.valueFromY(mouseY.toFloat(), gy, gh))
         }
 
@@ -76,6 +83,11 @@ class CurveElement(
             val pointColor = if (i == draggingIndex) Color.WHITE else categoryColor.brighter()
             RenderUtils.drawFilledCircle(px.toInt(), py.toInt(), 2.4f, pointColor)
         }
+        if (!supported) {
+            drawInactiveOverlay(x, y, width, height)
+            drawInactiveMark(x + 2, y + 3)
+        }
+
     }
 
     private fun inGraph(mouseX: Int, mouseY: Int): Boolean {
@@ -85,7 +97,7 @@ class CurveElement(
     }
 
     override fun mouseClicked(mouseX: Int, mouseY: Int, button: Int) {
-        if (button == 0 && inGraph(mouseX, mouseY)) {
+        if (setting.isSupported() && button == 0 && inGraph(mouseX, mouseY)) {
             draggingIndex = CurveEditor.nearestIndex(mouseX.toFloat(), setting.pointCount, graphX, graphW)
             setting.setPoint(draggingIndex, CurveEditor.valueFromY(mouseY.toFloat(), graphY, graphH))
         }

@@ -32,19 +32,26 @@ class RangeElement private constructor(
     private val setHigh: (Float) -> Unit,
     private val isInt: Boolean,
     private val suffix: String,
+
 ) : PanelElement(parent, x, y, width, height) {
+
+    private var supportCheck: () -> Boolean = { true }
 
     constructor(setting: IntRangeValue, parent: Panel, x: Int, y: Int, width: Int, height: Int) : this(
         setting.name, setting.minimum.toFloat(), setting.maximum.toFloat(), parent, x, y, width, height,
         { setting.get().first.toFloat() }, { setting.get().last.toFloat() },
         { setting.setFirst(round(it).toInt()) }, { setting.setLast(round(it).toInt()) }, true, setting.suffix ?: ""
-    )
+    ) {
+        supportCheck = { setting.isSupported() }
+    }
 
     constructor(setting: FloatRangeValue, parent: Panel, x: Int, y: Int, width: Int, height: Int) : this(
         setting.name, setting.minimum, setting.maximum, parent, x, y, width, height,
         { setting.get().start }, { setting.get().endInclusive },
         { setting.setFirst(it) }, { setting.setLast(it) }, false, setting.suffix ?: ""
-    )
+    ) {
+        supportCheck = { setting.isSupported() }
+    }
 
     private var draggingLow = false
     private var draggingHigh = false
@@ -64,12 +71,17 @@ class RangeElement private constructor(
         if (isInt) round(value).toInt().toString() else (round(value * 100f) / 100f).toString()
 
     override fun drawScreen(mouseX: Int, mouseY: Int, partialTicks: Float) {
-        if (draggingLow) setLow(min(valueAt(mouseX), getHigh()))
-        if (draggingHigh) setHigh(max(valueAt(mouseX), getLow()))
+        val supported = supportCheck()
+        if (!supported) {
+            draggingLow = false
+            draggingHigh = false
+        }
+        if (supported && draggingLow) setLow(min(valueAt(mouseX), getHigh()))
+        if (supported && draggingHigh) setHigh(max(valueAt(mouseX), getLow()))
 
         val low = getLow()
         val high = getHigh()
-        val categoryColor = parent.category.color
+        val categoryColor = if (supported) parent.category.color else inactiveTextColor
         val lowPixel = pixelOf(low)
         val highPixel = pixelOf(high)
 
@@ -85,19 +97,29 @@ class RangeElement private constructor(
         RenderUtils.yzyRectangle(highPixel - 3, y.toFloat(), 3.0f, height.toFloat(), categoryColor.darker())
 
         val font = FDPClient.customFontManager["lato-bold-15"]
-        font?.drawString(label, (x + 1).toFloat(), y + (height / 4.0f) + 0.5f, -1)
+        font?.drawString(
+            label,
+            (x + if (supported) 1 else 11).toFloat(),
+            y + (height / 4.0f) + 0.5f,
+            if (supported) Color.WHITE.rgb else inactiveTextColor.rgb
+        )
 
         val renderedValue = format(low) + " - " + format(high) + if (suffix.isNotEmpty()) " $suffix" else ""
         font?.drawString(
             renderedValue,
             (x + width - 3 - font.getWidth(renderedValue)).toFloat(),
             y + (height / 4.0f) + 0.5f,
-            Color(0xD2D2D2).rgb,
+            if (supported) Color(0xD2D2D2).rgb else inactiveTextColor.rgb,
         )
+        if (!supported) {
+            drawInactiveOverlay(x, y, width, height)
+            drawInactiveMark(x + 2, y + 2)
+        }
+
     }
 
     override fun mouseClicked(mouseX: Int, mouseY: Int, button: Int) {
-        if (!isHovering(mouseX, mouseY)) return
+        if (!supportCheck() || !isHovering(mouseX, mouseY)) return
         val lowPixel = pixelOf(getLow())
         val highPixel = pixelOf(getHigh())
         if (RangeController.nearerThumb(mouseX.toDouble(), lowPixel.toDouble(), highPixel.toDouble()) == 0) {

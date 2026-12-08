@@ -27,26 +27,32 @@ class ListElement(
 ) : PanelElement(parent, x, y, width, height) {
 
     override fun drawScreen(mouseX: Int, mouseY: Int, partialTicks: Float) {
+        val supported = setting.isSupported()
         val font: FontRenderer? = FDPClient.customFontManager["lato-bold-15"]
         val value = setting.get()
 
         font?.drawString(
             setting.name,
-            (x + 1).toFloat(),
+            (x + if (supported) 1 else 11).toFloat(),
             y + (height / 4.0f) + 0.5f,
-            -1
+            if (supported) -1 else inactiveTextColor.rgb
         )
 
         font?.drawString(
             value,
             (x + width - font.getWidth(value) - 1).toFloat(),
             y + (height / 4.0f) + 0.5f,
-            Color(0xD2D2D2).rgb
+            if (supported) Color(0xD2D2D2).rgb else inactiveTextColor.rgb
         )
+        if (!supported) {
+            drawInactiveOverlay(x, y, width, height)
+            drawInactiveMark(x + 2, y + 2)
+        }
+
     }
 
     override fun mouseClicked(mouseX: Int, mouseY: Int, button: Int) {
-        if (isHovering(mouseX, mouseY)) {
+        if (setting.isSupported() && isHovering(mouseX, mouseY)) {
             cycle(button == 0)
         }
     }

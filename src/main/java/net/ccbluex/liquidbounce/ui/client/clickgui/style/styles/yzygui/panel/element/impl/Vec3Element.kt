@@ -35,6 +35,8 @@ class Vec3Element(
     private fun fieldWidth(): Int = (width - 4) / 3
 
     override fun drawScreen(mouseX: Int, mouseY: Int, partialTicks: Float) {
+        val supported = setting.isSupported()
+        if (!supported) editingComponent = -1
         val font: FontRenderer = FDPClient.customFontManager["lato-bold-15"] ?: return
 
         RenderUtils.yzyRectangle(
@@ -58,15 +60,20 @@ class Vec3Element(
 
             font.drawString(
                 "${labels[i]}:$componentText" + if (editing) "|" else "",
-                (fx + 2).toFloat(),
+                (fx + if (!supported && i == 0) 10 else 2).toFloat(),
                 y + (height / 4.0f) + 0.5f,
-                if (editing) Color.WHITE.rgb else Color(0xD2D2D2).rgb
+                if (!supported) inactiveTextColor.rgb else if (editing) Color.WHITE.rgb else Color(0xD2D2D2).rgb
             )
         }
+        if (!supported) {
+            drawInactiveOverlay(x, y, width, height)
+            drawInactiveMark(x + 2, y + 2)
+        }
+
     }
 
     override fun mouseClicked(mouseX: Int, mouseY: Int, button: Int) {
-        if (button != 0) return
+        if (!setting.isSupported() || button != 0) return
         commit()
         editingComponent = -1
         val fw = fieldWidth()
@@ -82,6 +89,10 @@ class Vec3Element(
     override fun mouseReleased(mouseX: Int, mouseY: Int, state: Int) {}
 
     override fun keyTyped(character: Char, code: Int) {
+        if (!setting.isSupported()) {
+            editingComponent = -1
+            return
+        }
         if (editingComponent < 0) return
         when (code) {
             Keyboard.KEY_RETURN, Keyboard.KEY_ESCAPE -> {

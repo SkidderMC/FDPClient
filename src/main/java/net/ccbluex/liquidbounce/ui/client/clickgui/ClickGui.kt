@@ -151,6 +151,8 @@ object ClickGui : GuiScreen() {
 
             val scale = scale.toDouble()
             glScaled(scale, scale, scale)
+            val blackStyle = style as? BlackStyle
+            blackStyle?.resetSettingsHover()
 
             for (panel in panels) {
                 panel.updateFade(deltaTime)
@@ -174,14 +176,15 @@ object ClickGui : GuiScreen() {
                     }
                 }
             }
+            blackStyle?.drawSettingsHoverText(mouseX, mouseY)
 
             if (Mouse.hasWheel()) {
                 val wheel = autoScrollY?.let { it - y } ?: Mouse.getDWheel()
                 if (wheel != 0) {
-                    var handledScroll = false
+                    var handledScroll = blackStyle?.handleSettingsScroll(mouseX, mouseY, wheel) == true
 
                     // Handle foremost panel.
-                    for (panel in panels.reversed()) {
+                    if (!handledScroll) for (panel in panels.reversed()) {
                         if (panel.handleScroll(mouseX, mouseY, wheel)) {
                             handledScroll = true
                             break
@@ -302,7 +305,14 @@ object ClickGui : GuiScreen() {
             }
         }
 
-        style.chosenText?.processInput(typedChar, keyCode) { style.moveRGBAIndexBy(it) }
+        val editor = currentStyle.chosenText
+        if (editor != null) {
+            if (editor.value.isSupported()) {
+                editor.processInput(typedChar, keyCode) { currentStyle.moveRGBAIndexBy(it) }
+            } else {
+                currentStyle.chosenText = null
+            }
+        }
 
         super.keyTyped(typedChar, keyCode)
     }

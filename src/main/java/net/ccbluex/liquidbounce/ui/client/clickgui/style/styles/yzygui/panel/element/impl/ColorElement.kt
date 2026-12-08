@@ -58,9 +58,10 @@ class ColorElement(
 
     override fun drawScreen(mouseX: Int, mouseY: Int, partialTicks: Float) {
         this.height = getActualHeight()
+        val supported = setting.isSupported()
 
         val currentColor = setting.selectedColor()
-        val textColor = Color.WHITE
+        val textColor = if (supported) Color.WHITE else inactiveTextColor
 
         val font = FDPClient.customFontManager["lato-bold-15"]
 
@@ -68,7 +69,7 @@ class ColorElement(
         val labelText = setting.name + ":"
         font?.drawString(
             labelText,
-            (x + 5).toFloat(),
+            (x + if (supported) 5 else 13).toFloat(),
             (y + 3).toFloat(),
             textColor.rgb
         )
@@ -302,9 +303,15 @@ class ColorElement(
                 1.5f, Color.WHITE.rgb
             )
         }
+        if (!supported) {
+            drawInactiveOverlay(x, y, width, height)
+            drawInactiveMark(x + 2, y + 3)
+        }
+
     }
 
     override fun mouseClicked(mouseX: Int, mouseY: Int, button: Int) {
+        if (!setting.isSupported()) return
         val currentColor = setting.selectedColor()
         val previewSize = 9
         val previewX2 = x + width - 10

@@ -31,6 +31,7 @@ class MultiSelectElement(
     fun getActualHeight(): Int = rowHeight * (setting.choices.size + 1)
 
     override fun drawScreen(mouseX: Int, mouseY: Int, partialTicks: Float) {
+        val supported = setting.isSupported()
         val font: FontRenderer = FDPClient.customFontManager["lato-bold-15"] ?: return
 
         RenderUtils.yzyRectangle(
@@ -41,9 +42,9 @@ class MultiSelectElement(
 
         font.drawString(
             setting.name,
-            (x + 1).toFloat(),
+            (x + if (supported) 1 else 11).toFloat(),
             y + (rowHeight / 4.0f) + 0.5f,
-            -1
+            if (supported) -1 else inactiveTextColor.rgb
         )
 
         setting.choices.forEachIndexed { index, choice ->
@@ -68,10 +69,15 @@ class MultiSelectElement(
                 if (selected) Color.WHITE.rgb else Color(0xD2D2D2).rgb
             )
         }
+        if (!supported) {
+            drawInactiveOverlay(x, y, width, getActualHeight())
+            drawInactiveMark(x + 2, y + 2)
+        }
+
     }
 
     override fun mouseClicked(mouseX: Int, mouseY: Int, button: Int) {
-        if (button != 0) return
+        if (!setting.isSupported() || button != 0) return
         setting.choices.forEachIndexed { index, choice ->
             val rowY = y + rowHeight * (index + 1)
             if (mouseX in (x + 2)..(x + width - 2) && mouseY in rowY..(rowY + rowHeight - 1)) {

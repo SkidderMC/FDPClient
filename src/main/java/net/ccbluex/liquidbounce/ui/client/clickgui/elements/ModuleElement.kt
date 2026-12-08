@@ -39,6 +39,11 @@ class ModuleElement(val module: Module) : ButtonElement(module.name, buttonActio
         }
 
     var settingsHeight = 0
+    var settingsContentHeight = 0
+    var settingsScrollOffset = 0
+    var settingsMarkerPadding = 0
+    val settingsFlyoutWidth
+        get() = settingsWidth + settingsMarkerPadding
 
     var slowlyFade = 0
         set(value) {

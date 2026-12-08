@@ -22,6 +22,9 @@ class FloatElement(
     height: Int,
 ) : NumericSliderElement(parent, x, y, width, height) {
 
+    override val valueSupported: Boolean
+        get() = setting.isSupported()
+
     override val label: String
         get() = setting.name
 

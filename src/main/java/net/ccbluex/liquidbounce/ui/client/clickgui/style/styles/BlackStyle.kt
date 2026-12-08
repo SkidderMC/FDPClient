@@ -7,13 +7,17 @@ package net.ccbluex.liquidbounce.ui.client.clickgui.style.styles
 
 import net.ccbluex.liquidbounce.config.*
 import net.ccbluex.liquidbounce.features.module.modules.client.ClickGUIModule.scale
+import net.ccbluex.liquidbounce.features.module.modules.exploit.packetdebugger.PacketCatalog
+import net.ccbluex.liquidbounce.features.module.modules.exploit.packetdebugger.PacketFilter
+import net.ccbluex.liquidbounce.file.FileManager
 import net.ccbluex.liquidbounce.ui.client.clickgui.ClickGui.clamp
 import net.ccbluex.liquidbounce.ui.client.clickgui.Panel
+import net.ccbluex.liquidbounce.ui.client.clickgui.ClickGui
 import net.ccbluex.liquidbounce.ui.client.clickgui.elements.ButtonElement
 import net.ccbluex.liquidbounce.ui.client.clickgui.elements.ModuleElement
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.Style
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.core.SliderMath
-import net.ccbluex.liquidbounce.ui.client.clickgui.style.core.ValueDispatcher
+import net.ccbluex.liquidbounce.ui.client.clickgui.style.core.PacketFilterList
 import net.ccbluex.liquidbounce.ui.font.AWTFontRenderer.Companion.assumeNonVolatile
 import net.ccbluex.liquidbounce.ui.font.Fonts.fontSemibold35
 import net.ccbluex.liquidbounce.utils.block.BlockUtils.getBlockName
@@ -35,19 +39,66 @@ import net.minecraft.util.StringUtils
 import net.minecraftforge.fml.relauncher.Side
 import net.minecraftforge.fml.relauncher.SideOnly
 import org.lwjgl.input.Keyboard
+import org.lwjgl.opengl.GL11
 import java.awt.Color
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @SideOnly(Side.CLIENT)
+@Suppress("TooManyFunctions") // One renderer per ClickGUI surface, plus the flyout interaction helpers.
 object BlackStyle : Style() {
     private var bindingValue: KeyBindValue? = null
+    private var hoveredSettingsReason: String? = null
+    private val packetLists = mutableMapOf<PacketFilter, PacketFilterList>()
+
+    private val unsupportedOverlayColor = Color(0, 0, 0, 72).rgb
+    private val unsupportedMarkColor = Color(170, 170, 170, 230)
+    private val unsupportedMarkHoleColor = Color(20, 20, 20)
 
     fun captureKey(keyCode: Int): Boolean {
         val value = bindingValue ?: return false
+        if (!value.isSupported()) {
+            bindingValue = null
+            return false
+        }
+
         value.set(if (keyCode == Keyboard.KEY_ESCAPE) Keyboard.KEY_NONE else keyCode)
         bindingValue = null
         return true
+    }
+
+    fun resetSettingsHover() {
+        hoveredSettingsReason = null
+    }
+
+    fun drawSettingsHoverText(mouseX: Int, mouseY: Int) {
+        hoveredSettingsReason?.takeIf { it.isNotBlank() }?.let { drawHoverText(mouseX, mouseY, it) }
+    }
+
+    fun handleSettingsScroll(mouseX: Int, mouseY: Int, wheel: Int): Boolean =
+        ClickGui.panels.any { it.isVisible && scrollSettings(it, mouseX, mouseY, wheel) }
+
+    private fun scrollSettings(panel: Panel, mouseX: Int, mouseY: Int, wheel: Int): Boolean {
+        for (element in panel.elements.asReversed()) {
+            val moduleElement = element as? ModuleElement ?: continue
+            val active = moduleElement.isVisible && moduleElement.showSettings && moduleElement.settingsHeight > 0
+
+            val minX = moduleElement.x + moduleElement.width + 4
+            val maxX = moduleElement.x + moduleElement.width + moduleElement.settingsFlyoutWidth
+            val top = moduleElement.y + 6
+            val hovered = mouseX in minX..maxX && mouseY in top until top + moduleElement.settingsHeight
+
+            if (active && hovered) {
+                moduleElement.settingsScrollOffset =
+                    (moduleElement.settingsScrollOffset - wheel / 4).coerceIn(
+                        0,
+                        (moduleElement.settingsContentHeight - moduleElement.settingsHeight).coerceAtLeast(0)
+                    )
+                return true
+            }
+        }
+
+        return false
     }
 
     override fun drawPanel(mouseX: Int, mouseY: Int, panel: Panel) {
@@ -114,9 +165,11 @@ object BlackStyle : Style() {
         fontSemibold35.drawString(buttonElement.displayName, buttonElement.x + 5, buttonElement.y + 5, Color.WHITE.rgb)
     }
 
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "NestedBlockDepth") // Flyout layout and hit-testing share one coordinate pass.
     override fun drawModuleElementAndClick(
         mouseX: Int, mouseY: Int, moduleElement: ModuleElement, mouseButton: Int?
     ): Boolean {
+        if (moduleElement.isHovered(mouseX, mouseY)) hoveredSettingsReason = null
         drawRect(
             moduleElement.x - 1,
             moduleElement.y - 1,
@@ -143,7 +196,8 @@ object BlackStyle : Style() {
         )
 
         // Draw settings
-        val moduleValues = ValueDispatcher.visible(moduleElement.module).filter(::hasVisibleContent)
+        val moduleValues = moduleElement.module.values.filter { it.shouldDisplay() }.filter(::hasVisibleContent)
+        moduleElement.settingsMarkerPadding = if (moduleValues.any(::hasExpandedUnsupportedLeaf)) 8 else 0
         if (moduleValues.isNotEmpty()) {
             fontSemibold35.drawString(
                 if (moduleElement.showSettings) "<" else ">",
@@ -153,33 +207,66 @@ object BlackStyle : Style() {
             )
 
             if (moduleElement.showSettings) {
-                var yPos = moduleElement.y + 6
-
                 val minX = moduleElement.x + moduleElement.width + 4
-                val maxX = moduleElement.x + moduleElement.width + moduleElement.settingsWidth
-
-                if (moduleElement.settingsWidth > 0 && moduleElement.settingsHeight > 0) drawBorderedRect(
-                    minX,
-                    yPos,
-                    maxX,
-                    yPos + moduleElement.settingsHeight,
-                    3,
-                    Color(20, 20, 20).rgb,
-                    Color(40, 40, 40).rgb
+                val maxX = moduleElement.x + moduleElement.width + moduleElement.settingsFlyoutWidth
+                val contentTop = moduleElement.y + 6
+                val maxViewportHeight =
+                    (ScaledResolution(mc).scaledHeight / scale - contentTop).roundToInt().coerceAtLeast(0)
+                val viewportHeight = if (moduleElement.settingsContentHeight == 0) {
+                    maxViewportHeight
+                } else {
+                    moduleElement.settingsHeight.coerceAtMost(maxViewportHeight)
+                }
+                moduleElement.settingsScrollOffset = moduleElement.settingsScrollOffset.coerceIn(
+                    0,
+                    (moduleElement.settingsContentHeight - viewportHeight).coerceAtLeast(0)
                 )
 
+                var yPos = contentTop - moduleElement.settingsScrollOffset
+                val mouseInViewport =
+                    mouseX in minX..maxX && mouseY in contentTop until contentTop + viewportHeight
+
+                GL11.glPushAttrib(GL11.GL_SCISSOR_BIT or GL11.GL_ENABLE_BIT)
+                GL11.glEnable(GL11.GL_SCISSOR_TEST)
+                RenderHelper.scissor(
+                    (minX * scale).toDouble(),
+                    (contentTop * scale).toDouble(),
+                    ((maxX - minX).coerceAtLeast(0) * scale).toDouble(),
+                    (viewportHeight * scale).toDouble()
+                )
+                try {
+                    if (moduleElement.settingsWidth > 0 && moduleElement.settingsHeight > 0) drawBorderedRect(
+                        minX,
+                        contentTop,
+                        maxX,
+                        contentTop + viewportHeight,
+                        3,
+                        Color(20, 20, 20).rgb,
+                        Color(40, 40, 40).rgb
+                    )
+                @Suppress("ComplexCondition") // Existing slider/colour interaction matrix, guarded per row.
                 fun renderLeaf(value: Value<*>): Boolean {
+                    val supported = value.isSupported()
+                    val rowTop = yPos
+                    if (!supported) {
+                        if (sliderValueHeld === value) sliderValueHeld = null
+                        if (chosenText?.value === value) chosenText = null
+                        if (bindingValue === value) bindingValue = null
+                    }
+                    val inputButton = mouseButton.takeIf { supported && mouseInViewport }
+                    val valueHeld = supported && mouseInViewport && sliderValueHeld === value
                     assumeNonVolatile = value.get() is Number
 
                     val suffix = value.suffix ?: ""
 
                     when (value) {
                         is BoolValue -> {
-                            val text = value.name
+                            val spec = if (value.owner?.owner is PacketFilter) PacketCatalog.bySimpleName(value.name) else null
+                            val text = if (spec == null) value.name else "${if (value.get()) "[x]" else "[ ]"} ${value.name}"
 
-                            moduleElement.settingsWidth = fontSemibold35.getStringWidth(text) + 8
+                            moduleElement.settingsWidth = fontSemibold35.getStringWidth(text) + if (spec == null) 8 else 42
 
-                            if (mouseButton == 0 && mouseX in minX..maxX && mouseY in yPos..yPos + 12) {
+                            if (inputButton == 0 && mouseX in minX..maxX && mouseY in yPos..yPos + 12) {
                                 value.toggle()
                                 clickSound()
                                 return true
@@ -188,6 +275,18 @@ object BlackStyle : Style() {
                             fontSemibold35.drawString(
                                 text, minX + 2, yPos + 2, if (value.get()) Color.WHITE.rgb else Int.MAX_VALUE
                             )
+                            if (spec != null) {
+                                val direction = (moduleElement.module.findDeep("PacketType") as? ListValue)?.get()
+                                val excluded = direction == "Client" && spec.direction.name != "C2S" ||
+                                    direction == "Server" && spec.direction.name != "S2C"
+                                fontSemibold35.drawString(
+                                    (if (excluded) "§m" else "") + spec.direction.name,
+                                    maxX - 27, yPos + 2, Color.GRAY.rgb
+                                )
+                                if (mouseInViewport && mouseY in yPos until yPos + 11) {
+                                    hoveredSettingsReason = value.unsupportedReason ?: spec.label
+                                }
+                            }
 
                             yPos += 11
                         }
@@ -197,7 +296,7 @@ object BlackStyle : Style() {
 
                             moduleElement.settingsWidth = fontSemibold35.getStringWidth(text) + 16
 
-                            if (mouseButton == 0 && mouseX in minX..maxX && mouseY in yPos..yPos + fontSemibold35.fontHeight) {
+                            if (inputButton == 0 && mouseX in minX..maxX && mouseY in yPos..yPos + fontSemibold35.fontHeight) {
                                 value.openList = !value.openList
                                 clickSound()
                                 return true
@@ -217,7 +316,7 @@ object BlackStyle : Style() {
                                 moduleElement.settingsWidth = fontSemibold35.getStringWidth("> $valueOfList") + 12
 
                                 if (value.openList) {
-                                    if (mouseButton == 0 && mouseX in minX..maxX && mouseY in yPos..yPos + 9) {
+                                    if (inputButton == 0 && mouseX in minX..maxX && mouseY in yPos..yPos + 9) {
                                         value.set(valueOfList)
                                         clickSound()
                                         return true
@@ -243,7 +342,7 @@ object BlackStyle : Style() {
                             val text = "${value.name} (${selected.size}/${value.choices.size})"
                             moduleElement.settingsWidth = fontSemibold35.getStringWidth(text) + 16
 
-                            if (mouseButton == 0 && mouseX in minX..maxX && mouseY in yPos..yPos + fontSemibold35.fontHeight) {
+                            if (inputButton == 0 && mouseX in minX..maxX && mouseY in yPos..yPos + fontSemibold35.fontHeight) {
                                 value.openList = !value.openList
                                 clickSound()
                                 return true
@@ -260,7 +359,7 @@ object BlackStyle : Style() {
                                         moduleElement.settingsWidth,
                                         fontSemibold35.getStringWidth(choiceText) + 12
                                     )
-                                    if (mouseButton == 0 && mouseX in minX..maxX && mouseY in yPos..yPos + 10) {
+                                    if (inputButton == 0 && mouseX in minX..maxX && mouseY in yPos..yPos + 10) {
                                         value.toggle(choice)
                                         clickSound()
                                         return true
@@ -282,7 +381,7 @@ object BlackStyle : Style() {
                             moduleElement.settingsWidth = fontSemibold35.getStringWidth(text) + 8
 
                             if (mouseX in minX..maxX && mouseY in yPos..yPos + 12) {
-                                when (mouseButton) {
+                                when (inputButton) {
                                     0 -> {
                                         bindingValue = if (listening) null else value
                                         clickSound()
@@ -314,7 +413,7 @@ object BlackStyle : Style() {
                             moduleElement.settingsWidth = fontSemibold35.getStringWidth(prefix + shownText) + 8
                             val valueX = minX + 2 + fontSemibold35.getStringWidth(prefix)
 
-                            if (mouseButton == 0 && mouseX in valueX..maxX && mouseY in yPos..yPos + 12) {
+                            if (inputButton == 0 && mouseX in valueX..maxX && mouseY in yPos..yPos + 12) {
                                 chosenText = EditableText(value, currentText, onUpdate = { input ->
                                     when (value) {
                                         is Vec2Value -> input.split(',').map(String::trim).takeIf { it.size == 2 }
@@ -351,7 +450,7 @@ object BlackStyle : Style() {
                             val sliderValue =
                                 (x + width * (displayValue - value.minimum) / (value.maximum - value.minimum)).roundToInt()
 
-                            if (mouseButton == 0 && mouseX in minX..maxX && mouseY in y - 2..y + 5 || sliderValueHeld == value) {
+                            if (inputButton == 0 && mouseX in minX..maxX && mouseY in y - 2..y + 5 || valueHeld) {
                                 val percentage =
                                     SliderMath.percentFromMouse(mouseX.toDouble(), x.toDouble(), width.toDouble())
                                 value.setAndSaveValueOnButtonRelease(
@@ -362,7 +461,7 @@ object BlackStyle : Style() {
 
                                 sliderValueHeld = value
 
-                                if (mouseButton == 0) return true
+                                if (inputButton == 0) return true
                             }
 
                             drawRect(x, y, x + width, y + 2, Int.MAX_VALUE)
@@ -389,7 +488,7 @@ object BlackStyle : Style() {
                             val sliderValue =
                                 x + width * (displayValue - value.minimum) / (value.maximum - value.minimum)
 
-                            if (mouseButton == 0 && mouseX in minX..maxX && mouseY in y - 2..y + 5 || sliderValueHeld == value) {
+                            if (inputButton == 0 && mouseX in minX..maxX && mouseY in y - 2..y + 5 || valueHeld) {
                                 val percentage =
                                     SliderMath.percentFromMouse(mouseX.toDouble(), x.toDouble(), width.toDouble())
                                 value.setAndSaveValueOnButtonRelease(
@@ -398,7 +497,7 @@ object BlackStyle : Style() {
 
                                 sliderValueHeld = value
 
-                                if (mouseButton == 0) return true
+                                if (inputButton == 0) return true
                             }
 
                             drawRect(x, y, x + width, y + 2, Int.MAX_VALUE)
@@ -424,14 +523,14 @@ object BlackStyle : Style() {
                             val sliderValue =
                                 x + width * (displayValue - value.minimum) / (value.maximum - value.minimum)
 
-                            if (mouseButton == 0 && mouseX in minX..maxX && mouseY in y - 2..y + 5 || sliderValueHeld == value) {
+                            if (inputButton == 0 && mouseX in minX..maxX && mouseY in y - 2..y + 5 || valueHeld) {
                                 val percentage =
                                     SliderMath.percentFromMouse(mouseX.toDouble(), x.toDouble(), width.toDouble())
                                 value.setAndSaveValueOnButtonRelease(value.lerpWith(percentage).coerceIn(value.range))
 
                                 sliderValueHeld = value
 
-                                if (mouseButton == 0) return true
+                                if (inputButton == 0) return true
                             }
 
                             drawRect(x, y, x + width, y + 2, Int.MAX_VALUE)
@@ -458,7 +557,7 @@ object BlackStyle : Style() {
 
                             val currSlider = value.lastChosenSlider
 
-                            if (mouseButton == 0 && mouseX in x..endX && mouseY in y - 2..y + 5 || sliderValueHeld == value) {
+                            if (inputButton == 0 && mouseX in x..endX && mouseY in y - 2..y + 5 || valueHeld) {
                                 val leftSliderPos =
                                     x + (slider1 - value.minimum).toFloat() / (value.maximum - value.minimum) * (endX - x)
                                 val rightSliderPos =
@@ -496,7 +595,7 @@ object BlackStyle : Style() {
                                 sliderValueHeld = value
 
                                 // Stop rendering and interacting only when this event was triggered by a mouse click.
-                                if (mouseButton == 0) {
+                                if (inputButton == 0) {
                                     value.lastChosenSlider = when {
                                         isOnLeftSlider -> RangeSlider.LEFT
                                         isOnRightSlider -> RangeSlider.RIGHT
@@ -535,7 +634,7 @@ object BlackStyle : Style() {
 
                             val currSlider = value.lastChosenSlider
 
-                            if (mouseButton == 0 && mouseX in x..endX && mouseY in y - 2..y + 5 || sliderValueHeld == value) {
+                            if (inputButton == 0 && mouseX in x..endX && mouseY in y - 2..y + 5 || valueHeld) {
                                 val leftSliderPos =
                                     x + (slider1 - value.minimum) / (value.maximum - value.minimum) * (endX - x)
                                 val rightSliderPos =
@@ -573,7 +672,7 @@ object BlackStyle : Style() {
                                 sliderValueHeld = value
 
                                 // Stop rendering and interacting only when this event was triggered by a mouse click.
-                                if (mouseButton == 0) {
+                                if (inputButton == 0) {
                                     value.lastChosenSlider = when {
                                         isOnLeftSlider -> RangeSlider.LEFT
                                         isOnRightSlider -> RangeSlider.RIGHT
@@ -602,8 +701,8 @@ object BlackStyle : Style() {
 
                             fontSemibold35.drawString(displayString, minX + 2, yPos + 2, Color.WHITE.rgb)
 
-                            if (mouseButton != null && mouseX in minX..maxX && mouseY in yPos..yPos + 12) {
-                                if (mouseButton == 0) value.next() else value.previous()
+                            if (inputButton != null && mouseX in minX..maxX && mouseY in yPos..yPos + 12) {
+                                if (inputButton == 0) value.next() else value.previous()
                                 clickSound()
                                 return true
                             }
@@ -658,7 +757,7 @@ object BlackStyle : Style() {
 
                             val rainbow = value.rainbow
 
-                            if (mouseButton in arrayOf(0, 1)) {
+                            if (inputButton in arrayOf(0, 1)) {
                                 val isColorPreview =
                                     mouseX in colorPreviewX1..colorPreviewX2 && mouseY in colorPreviewY1..colorPreviewY2
                                 val isRainbowPreview =
@@ -666,15 +765,15 @@ object BlackStyle : Style() {
 
                                 when {
                                     isColorPreview -> {
-                                        if (mouseButton == 0 && rainbow) value.rainbow = false
-                                        if (mouseButton == 1) value.showPicker = !value.showPicker
+                                        if (inputButton == 0 && rainbow) value.rainbow = false
+                                        if (inputButton == 1) value.showPicker = !value.showPicker
                                         clickSound()
                                         return true
                                     }
 
                                     isRainbowPreview -> {
-                                        if (mouseButton == 0) value.rainbow = true
-                                        if (mouseButton == 1) value.showPicker = !value.showPicker
+                                        if (inputButton == 0) value.rainbow = true
+                                        if (inputButton == 1) value.showPicker = !value.showPicker
                                         clickSound()
                                         return true
                                     }
@@ -693,7 +792,7 @@ object BlackStyle : Style() {
                             val valueX = startX + fontSemibold35.getStringWidth(startText)
                             val valueWidth = fontSemibold35.getStringWidth(valueText)
 
-                            if (mouseButton == 1 && mouseX in valueX..valueX + valueWidth && mouseY.toFloat() in textY - 2..textY + fontSemibold35.height - 3F) {
+                            if (inputButton == 1 && mouseX in valueX..valueX + valueWidth && mouseY.toFloat() in textY - 2..textY + fontSemibold35.height - 3F) {
                                 value.showOptions = !value.showOptions
 
                                 if (!value.showOptions) {
@@ -763,7 +862,7 @@ object BlackStyle : Style() {
                                     fontSemibold35.drawString(label, textX, yPosition, Color.WHITE.rgb)
                                     fontSemibold35.drawString(defaultText, finalX, yPosition, Color.LIGHT_GRAY.rgb)
 
-                                    if (mouseButton == 0) {
+                                    if (inputButton == 0) {
                                         if (mouseX.toFloat() in finalX..finalX + maxWidth && mouseY.toFloat() in yPosition - 2..yPosition + 6) {
                                             chosenText = EditableText.forRGBA(value, index)
                                         } else {
@@ -917,7 +1016,7 @@ object BlackStyle : Style() {
                                 // If it's inside the statement, it will not update the mouse button state on time.
                                 val sliderType = value.lastChosenSlider
 
-                                if (mouseButton == 0 && (inColorPicker || inHueSlider || inOpacitySlider) || sliderValueHeld == value && value.lastChosenSlider != null) {
+                                if (inputButton == 0 && (inColorPicker || inHueSlider || inOpacitySlider) || valueHeld && value.lastChosenSlider != null) {
                                     if (inColorPicker && sliderType == null || sliderType == ColorValue.SliderType.COLOR) {
                                         val newS = ((mouseX - colorPickerStartX) / colorPickerWidth.toFloat()).coerceIn(
                                             0f, 1f
@@ -962,7 +1061,7 @@ object BlackStyle : Style() {
 
                                     value.setAndSaveValueOnButtonRelease(finalColor)
 
-                                    if (mouseButton == 0) {
+                                    if (inputButton == 0) {
                                         value.lastChosenSlider = when {
                                             inColorPicker && !rainbow -> ColorValue.SliderType.COLOR
                                             inHueSlider && !rainbow -> ColorValue.SliderType.HUE
@@ -1002,7 +1101,7 @@ object BlackStyle : Style() {
 
                             moduleElement.settingsWidth = fontSemibold35.getStringWidth(text) + 8
 
-                            if (mouseButton == 0 && mouseX in minX..maxX && mouseY in yPos..yPos + 12) {
+                            if (inputButton == 0 && mouseX in minX..maxX && mouseY in yPos..yPos + 12) {
                                 value.openDialog()
                                 clickSound()
                                 return true
@@ -1062,7 +1161,7 @@ object BlackStyle : Style() {
                                     drawFilledCircle(px.roundToInt(), py.roundToInt(), 2.5f, color)
                                 }
 
-                                if (mouseButton == 0 && mouseX in graphX..graphRight && mouseY in graphTop..graphBottom || sliderValueHeld == value) {
+                                if (inputButton == 0 && mouseX in graphX..graphRight && mouseY in graphTop..graphBottom || valueHeld) {
                                     val t = ((mouseX - graphX).toFloat() / graphWidth).coerceIn(0f, 1f)
                                     val nearestIndex = (t * (pointCount - 1)).roundToInt().coerceIn(0, pointCount - 1)
                                     val newY = (1f - (mouseY - graphTop).toFloat() / graphHeight).coerceIn(0f, 1f)
@@ -1073,7 +1172,7 @@ object BlackStyle : Style() {
 
                                     sliderValueHeld = value
 
-                                    if (mouseButton == 0) return true
+                                    if (inputButton == 0) return true
                                 }
                             }
 
@@ -1092,13 +1191,20 @@ object BlackStyle : Style() {
                             val startX = minX + 2
                             var textX = startX + fontSemibold35.getStringWidth(startText)
 
-                            if (mouseButton == 0) {
+                            if (inputButton == 0) {
                                 chosenText =
                                     if (mouseX in textX..maxX && mouseY in textY - 2..textY + 6 && value is TextValue) {
-                                        EditableText.forTextValue(value)
+                                        packetLists.values.firstOrNull { it.search === value }?.let { list ->
+                                            ClickGui.search.unfocus()
+                                            EditableText(list.search, list.search.get(), onUpdate = {
+                                                list.search.set(it, saveImmediately = false)
+                                                moduleElement.settingsScrollOffset = 0
+                                            })
+                                        } ?: EditableText.forTextValue(value)
                                     } else {
                                         null
                                     }
+                                if (chosenText != null) return true
                             }
 
                             val shouldPushToRight =
@@ -1161,43 +1267,107 @@ object BlackStyle : Style() {
                         }
                     }
 
+                    if (!supported) {
+                        if (yPos > rowTop && maxX > minX) {
+                            drawRect(minX, rowTop, maxX, yPos, unsupportedOverlayColor)
+                        }
+
+                        drawUnsupportedMark(maxX - 4, rowTop + fontSemibold35.fontHeight / 2 + 1)
+                        if (mouseInViewport && mouseY in rowTop until yPos) {
+                            hoveredSettingsReason = value.unsupportedReason
+                        }
+                    }
                     return false
                 }
 
+                @Suppress("LongMethod") // Packet group, mode, search, and row layout stay in one pass.
                 fun renderValue(value: Value<*>): Boolean {
-                    if (value is Configurable) {
-                        val children = value.values.filter(::hasVisibleContent)
-                        if (children.isEmpty()) return false
+                    if (value !is Configurable) return renderLeaf(value)
 
-                        moduleElement.settingsWidth = fontSemibold35.getStringWidth(value.name) + 16
+                    val filter = value as? PacketFilter ?: value.owner as? PacketFilter
+                    val list = filter?.let { packetLists.getOrPut(it) { PacketFilterList(it) } }
+                    val category = value.name.takeIf { value !is PacketFilter }
+                    val searching = list?.search?.get()?.isNotBlank() == true
+                    val choices = list?.visible(category)
+                    val children = if (list != null && category != null) choices.orEmpty()
+                        else value.values.filter(::hasVisibleContent)
+                    if (children.isEmpty()) return false
 
-                        if (mouseButton == 0 && mouseX in minX..maxX && mouseY in yPos..yPos + fontSemibold35.fontHeight) {
-                            value.groupExpanded = !value.groupExpanded
-                            clickSound()
-                            return true
-                        }
-
-                        drawRect(minX, yPos - 1, maxX, yPos + fontSemibold35.fontHeight, Color(30, 30, 30).rgb)
-                        fontSemibold35.drawString(value.name, minX + 2, yPos + 2, Color(7, 152, 252).rgb)
-                        fontSemibold35.drawString(
-                            if (value.groupExpanded) "-" else "+",
-                            maxX - if (value.groupExpanded) 5 else 6,
-                            yPos + 2,
-                            Color.WHITE.rgb
-                        )
-
-                        yPos += fontSemibold35.fontHeight + 1
-
-                        if (value.groupExpanded) {
-                            for (child in children) {
-                                if (renderValue(child)) return true
+                    val groupSupported = value.isSupported()
+                    val groupTop = yPos
+                    val count = choices?.let { if (category == null) filter!!.selection.size else it.count { choice -> choice.get() } }
+                    val total = if (category == null) PacketCatalog.packets.size else choices?.size
+                    val label = value.name + if (count != null) " ($count/$total)" else ""
+                    val textX = minX + if (list != null) 19 else if (groupSupported) 2 else 10
+                    moduleElement.settingsWidth = fontSemibold35.getStringWidth(label) +
+                        (textX - minX) + if (list == null && groupSupported) 16 else 26
+                    val inHeader = mouseInViewport && mouseY in groupTop until groupTop + fontSemibold35.fontHeight + 1
+                    if (mouseButton == 0 && inHeader) {
+                        if (list != null && mouseX < minX + 18) {
+                            if (list.toggle(category)) {
+                                FileManager.saveConfig(FileManager.valuesConfig)
+                                clickSound()
                             }
+                        } else if (!searching || category == null) {
+                            value.groupExpanded = !value.groupExpanded
+                            if (!value.groupExpanded && list != null && chosenText?.value === list.search) chosenText = null
+                            clickSound()
                         }
-
-                        return false
+                        return true
                     }
 
-                    return renderLeaf(value)
+                    val expanded = value.groupExpanded || searching && category != null
+                    drawRect(minX, yPos - 1, maxX, yPos + fontSemibold35.fontHeight, Color(30, 30, 30).rgb)
+                    if (list != null) {
+                        fontSemibold35.drawString(list.selectionMark(category), minX + 2, yPos + 2,
+                            if (list.enabled) Color.WHITE.rgb else Color.GRAY.rgb)
+                    }
+                    fontSemibold35.drawString(label, textX, yPos + 2,
+                        if (groupSupported) Color(7, 152, 252).rgb else Color.GRAY.rgb)
+                    fontSemibold35.drawString(if (expanded) "-" else "+", maxX - 6, yPos + 2, Color.WHITE.rgb)
+                    val selectionInactive = list != null && !list.enabled
+                    if (!groupSupported || selectionInactive) {
+                        if (!groupSupported) drawRect(minX, groupTop - 1, maxX, groupTop + fontSemibold35.fontHeight, unsupportedOverlayColor)
+                        drawUnsupportedMark(if (list == null) minX + 5 else maxX - 15,
+                            groupTop + fontSemibold35.fontHeight / 2 + 1)
+                    } else if (list != null && filter!!.selection.isEmpty() && category == null) {
+                        fontSemibold35.drawString("!", maxX - 15, yPos + 2, Color(226, 186, 120).rgb)
+                    }
+                    if (inHeader) {
+                        hoveredSettingsReason = value.unsupportedReason ?: when {
+                            selectionInactive -> "Requires Mode = Selected"
+                            searching -> "Select matching packet types"
+                            list != null -> "Select all packet types in this group"
+                            else -> null
+                        }
+                    }
+                    yPos += fontSemibold35.fontHeight + 1
+                    if (expanded) {
+                        if (value is PacketFilter) {
+                            val mode = value.findDeep("Mode") as ListValue
+                            val text = "Mode:  ${if (mode.get() == "All") "§f" else "§7"}> All   ${if (mode.get() == "Selected") "§f" else "§7"}> Selected"
+                            moduleElement.settingsWidth = fontSemibold35.getStringWidth(text) + 16
+                            if (mouseButton == 0 && mouseInViewport && mouseY in yPos until yPos + 12) {
+                                val selectedX = minX + fontSemibold35.getStringWidth("Mode:  > All   ")
+                                mode.set(if (mouseX < selectedX) "All" else "Selected")
+                                clickSound()
+                                return true
+                            }
+                            fontSemibold35.drawString(text, minX + 2, yPos + 2, Color.WHITE.rgb)
+                            yPos += 12
+                            if (renderLeaf(list!!.search)) return true
+                            if (searching && list.visible().isEmpty()) {
+                                fontSemibold35.drawString("No matching packets", minX + 2, yPos + 2, Color.GRAY.rgb)
+                                yPos += 12
+                            }
+                            for (child in children) {
+                                if (child is Configurable && list.visible(child.name).isNotEmpty() && renderValue(child)) return true
+                            }
+                        } else for (child in children) {
+                            if (renderValue(child)) return true
+                        }
+                    }
+                    return false
                 }
 
                 for (value in moduleValues) {
@@ -1206,9 +1376,26 @@ object BlackStyle : Style() {
 
                 moduleElement.adjustWidth()
 
-                moduleElement.settingsHeight = yPos - moduleElement.y - 6
+                val contentHeight =
+                    (yPos - contentTop + moduleElement.settingsScrollOffset).coerceAtLeast(0)
+                moduleElement.settingsContentHeight = contentHeight
+                moduleElement.settingsHeight = contentHeight.coerceAtMost(maxViewportHeight)
+                moduleElement.settingsScrollOffset = moduleElement.settingsScrollOffset.coerceIn(
+                    0,
+                    (contentHeight - moduleElement.settingsHeight).coerceAtLeast(0)
+                )
 
-                if (mouseButton != null && mouseX in minX..maxX && mouseY in moduleElement.y + 6..yPos + 2) return true
+                if (mouseButton != null && mouseInViewport) return true
+                } finally {
+                    GL11.glPopAttrib()
+                }
+                if (moduleElement.settingsContentHeight > moduleElement.settingsHeight && moduleElement.settingsHeight > 0) {
+                    val thumbHeight = (moduleElement.settingsHeight * moduleElement.settingsHeight /
+                        moduleElement.settingsContentHeight).coerceAtLeast(5)
+                    val thumbTop = contentTop + (moduleElement.settingsHeight - thumbHeight) *
+                        moduleElement.settingsScrollOffset / (moduleElement.settingsContentHeight - moduleElement.settingsHeight)
+                    drawRect(maxX - 2, thumbTop, maxX, thumbTop + thumbHeight, Color.GRAY.rgb)
+                }
             }
         }
 
@@ -1219,12 +1406,21 @@ object BlackStyle : Style() {
         return false
     }
 
-    /**
-     * A value has something to draw when it passes its own support gate and - for a nested
-     * group - at least one descendant does too, so a group of gated-off (or empty) groups
-     * hides instead of leaving a dead header, and the settings arrow only shows when there
-     * is real content behind it.
-     */
     private fun hasVisibleContent(value: Value<*>): Boolean =
-        value.shouldRender() && (value !is Configurable || value.values.any(::hasVisibleContent))
+        value.shouldDisplay() && (value !is Configurable || value.values.any(::hasVisibleContent))
+
+    private fun hasExpandedUnsupportedLeaf(value: Value<*>): Boolean =
+        value.shouldDisplay() && (if (value is Configurable) {
+            value.groupExpanded && value.values.any(::hasExpandedUnsupportedLeaf)
+        } else {
+            !value.isSupported()
+        })
+
+    private fun drawUnsupportedMark(x: Int, y: Int) {
+        drawFilledCircle(x, y, 3f, unsupportedMarkColor)
+        drawFilledCircle(x, y, 1.5f, unsupportedMarkHoleColor)
+        RenderColor.color(unsupportedMarkColor.rgb)
+        RenderHelper.drawLine((x - 2).toDouble(), (y - 2).toDouble(), (x + 2).toDouble(), (y + 2).toDouble(), 1f)
+        RenderColor.color(Color.WHITE.rgb)
+    }
 }

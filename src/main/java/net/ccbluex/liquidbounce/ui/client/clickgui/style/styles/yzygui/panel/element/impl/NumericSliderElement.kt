@@ -23,6 +23,8 @@ abstract class NumericSliderElement(
 
     private var dragging = false
 
+    protected abstract val valueSupported: Boolean
+
     protected abstract val label: String
     protected abstract val minimum: Float
     protected abstract val maximum: Float
@@ -36,7 +38,9 @@ abstract class NumericSliderElement(
     protected open fun normalizeDraggedValue(value: Float) = value
 
     override fun drawScreen(mouseX: Int, mouseY: Int, partialTicks: Float) {
-        if (dragging) {
+        val supported = valueSupported
+        if (!supported) dragging = false
+        if (supported && dragging) {
             var newValue = (mouseX - x) * (maximum - minimum) / width + minimum
             newValue = max(minimum, min(maximum, normalizeDraggedValue(newValue)))
             setValue(newValue)
@@ -44,7 +48,7 @@ abstract class NumericSliderElement(
 
         val percentage = width / (maximum - minimum)
         val barWidth = percentage * currentValue - percentage * minimum
-        val categoryColor = parent.category.color
+        val categoryColor = if (supported) parent.category.color else inactiveTextColor
 
         RenderUtils.yzyRectangle(
             x.toFloat(),
@@ -66,9 +70,9 @@ abstract class NumericSliderElement(
 
         font?.drawString(
             label,
-            (x + 1).toFloat(),
+            (x + if (supported) 1 else 11).toFloat(),
             y + (height / 4.0f) + 0.5f,
-            -1,
+            if (supported) Color.WHITE.rgb else inactiveTextColor.rgb,
         )
 
         val renderedValue = formatValue(currentValue) + if (suffix.isNotEmpty()) " $suffix" else ""
@@ -76,12 +80,17 @@ abstract class NumericSliderElement(
             renderedValue,
             (x + width - 3 - font.getWidth(renderedValue)).toFloat(),
             y + (height / 4.0f) + 0.5f,
-            Color(0xD2D2D2).rgb,
+            if (supported) Color(0xD2D2D2).rgb else inactiveTextColor.rgb,
         )
+        if (!supported) {
+            drawInactiveOverlay(x, y, width, height)
+            drawInactiveMark(x + 2, y + 2)
+        }
+
     }
 
     override fun mouseClicked(mouseX: Int, mouseY: Int, button: Int) {
-        if (isHovering(mouseX, mouseY)) {
+        if (valueSupported && isHovering(mouseX, mouseY)) {
             dragging = true
         }
     }

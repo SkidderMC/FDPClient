@@ -76,6 +76,8 @@ export interface Setting<V> {
     valueType: string;
     name: string;
     value: V;
+    supported: boolean;
+    unsupportedReason?: string;
     description: string | undefined;
     key: string | undefined;
 }

@@ -175,12 +175,21 @@ class SettingComponents(private val module: Module) : Component() {
 
         val keyValue = bindingKeyValue
         if (keyValue != null) {
+            if (!keyValue.isSupported()) {
+                bindingKeyValue = null
+                return
+            }
             keyValue.set(KeyCapture.resolve(keyCode))
             bindingKeyValue = null
             return
         }
 
         if (editingVec3 != null) {
+            if (editingVec3?.isSupported() == false) {
+                editingVec3 = null
+                vec3Buffer = ""
+                return
+            }
             when (keyCode) {
                 Keyboard.KEY_ESCAPE, Keyboard.KEY_RETURN -> {
                     commitVec3()
@@ -205,6 +214,10 @@ class SettingComponents(private val module: Module) : Component() {
 
         val text = chosenText
         if (text != null) {
+            if (!text.value.isSupported()) {
+                chosenText = null
+                return
+            }
             if (keyCode == Keyboard.KEY_ESCAPE) {
                 chosenText = null
                 return
@@ -287,6 +300,7 @@ class SettingComponents(private val module: Module) : Component() {
 
     fun handle(mouseX: Int, mouseY: Int, button: Int, type: GuiEvents) {
         val textColor = Color(255, 255, 255, alphaAnimation)
+        val inactiveTextColor = Color(145, 150, 158, alphaAnimation)
         val darkRectColor = Color(48, 50, 55, alphaAnimation)
         val darkRectHover = RenderColor.brighter(darkRectColor, .8f)
 
@@ -302,15 +316,42 @@ class SettingComponents(private val module: Module) : Component() {
         var hoverDescription: String? = null
 
         fun renderSetting(setting: Value<*>): Boolean {
-            val settingY = roundToHalf(y + (count * rectHeight)).toFloat()
+            val supported = setting.isSupported()
+            val normalTextColor = textColor
+            val normalAccentColor = accentedColor
+            val normalAccentColor2 = accentedColor2
+            val textColor = if (supported) normalTextColor else inactiveTextColor
+            val accentedColor = if (supported) normalAccentColor else inactiveTextColor
+            val accentedColor2 = if (supported) normalAccentColor2 else inactiveTextColor
+            val eventType = if (supported) type else GuiEvents.DRAW
 
-            val desc = setting.description
-            if (desc != null && isClickable(settingY)
-                && RenderHelper.isHovering(x, settingY, width, rectHeight, mouseX, mouseY)
-            ) {
-                hoverDescription = desc
+            if (!supported) {
+                if (draggingNumber === setting) draggingNumber = null
+                if (setting is ColorValue && sliderValueHeld === setting) {
+                    sliderValueHeld = null
+                    setting.lastChosenSlider = null
+                }
+                if (setting is KeyBindValue && bindingKeyValue === setting) bindingKeyValue = null
+                if (setting is Vec3Value && editingVec3 === setting) {
+                    editingVec3 = null
+                    vec3Buffer = ""
+                }
+                if (chosenText?.value === setting) chosenText = null
             }
 
+            val settingY = roundToHalf(y + (count * rectHeight)).toFloat()
+            val desc = setting.description
+            val reason = setting.unsupportedReason
+            val hasTooltip = desc != null || reason != null
+            if (hasTooltip && isClickable(settingY)
+                && RenderHelper.isHovering(x, settingY, width, rectHeight, mouseX, mouseY)
+            ) {
+                hoverDescription = when {
+                    reason != null && desc != null -> "$desc — $reason"
+                    reason != null -> reason
+                    else -> desc
+                }
+            }
             // ----- FloatValue -----
             if (setting is FloatValue) {
 
@@ -341,12 +382,12 @@ class SettingComponents(private val module: Module) : Component() {
 
                 selectAnimtion.direction = if (draggingNumber === setting) Direction.FORWARDS else Direction.BACKWARDS
 
-                if (type == GuiEvents.CLICK && hoveringSlider && button == 0) {
+                if (eventType == GuiEvents.CLICK && hoveringSlider && button == 0) {
                     draggingNumber = setting
                 }
 
                 val currentValue = setting.value.toDouble()
-                if (draggingNumber != null && draggingNumber === setting) {
+                if (supported && draggingNumber != null && draggingNumber === setting) {
                     val percent = SliderMath.percentFromMouse(mouseX.toDouble(), (x + 5).toDouble(), totalSliderWidth.toDouble())
                     val newValue = SliderMath.valueFromPercent(percent, setting.minimum.toDouble(), setting.maximum.toDouble())
                     setting.set(newValue)
@@ -420,11 +461,11 @@ class SettingComponents(private val module: Module) : Component() {
                     draggingNumber = null
                 }
 
-                if (type == GuiEvents.CLICK && hoveringSlider && button == 0) {
+                if (eventType == GuiEvents.CLICK && hoveringSlider && button == 0) {
                     draggingNumber = setting
                 }
 
-                if (draggingNumber == setting) {
+                if (supported && draggingNumber == setting) {
                     val mousePercent = SliderMath.percentFromMouse(mouseX.toDouble(), (x + 5).toDouble(), totalSliderWidth.toDouble())
                     val newVal = (rangeMin + (rangeMax - rangeMin) * mousePercent)
                     if (RangeController.nearerThumb(newVal.toDouble(), slider1.toDouble(), slider2.toDouble()) == 0) {
@@ -497,12 +538,12 @@ class SettingComponents(private val module: Module) : Component() {
 
                 selectAnimtion.direction = if (draggingNumber === setting) Direction.FORWARDS else Direction.BACKWARDS
 
-                if (type == GuiEvents.CLICK && hoveringSlider && button == 0) {
+                if (eventType == GuiEvents.CLICK && hoveringSlider && button == 0) {
                     draggingNumber = setting
                 }
 
                 val currentValue = setting.value.toDouble()
-                if (draggingNumber != null && draggingNumber === setting) {
+                if (supported && draggingNumber != null && draggingNumber === setting) {
                     val percent = SliderMath.percentFromMouse(mouseX.toDouble(), (x + 5).toDouble(), totalSliderWidth.toDouble())
                     val newValue = SliderMath.valueFromPercent(percent, setting.minimum.toDouble(), setting.maximum.toDouble()).roundToInt()
                     setting.set(newValue)
@@ -573,12 +614,12 @@ class SettingComponents(private val module: Module) : Component() {
 
                 selectAnimtion.direction = if (draggingNumber === setting) Direction.FORWARDS else Direction.BACKWARDS
 
-                if (type == GuiEvents.CLICK && hoveringSlider && button == 0) {
+                if (eventType == GuiEvents.CLICK && hoveringSlider && button == 0) {
                     draggingNumber = setting
                 }
 
                 val currentValue = setting.get().toDouble()
-                if (draggingNumber != null && draggingNumber === setting) {
+                if (supported && draggingNumber != null && draggingNumber === setting) {
                     val percent = SliderMath.percentFromMouse(mouseX.toDouble(), (x + 5).toDouble(), totalSliderWidth.toDouble())
                     val newValue = SliderMath.valueFromPercent(percent, setting.minimum.toDouble(), setting.maximum.toDouble()).roundToInt()
                     setting.set(newValue)
@@ -654,11 +695,11 @@ class SettingComponents(private val module: Module) : Component() {
                     draggingNumber = null
                 }
 
-                if (type == GuiEvents.CLICK && hoveringSlider && button == 0) {
+                if (eventType == GuiEvents.CLICK && hoveringSlider && button == 0) {
                     draggingNumber = setting
                 }
 
-                if (draggingNumber == setting) {
+                if (supported && draggingNumber == setting) {
                     val mousePercent = SliderMath.percentFromMouse(mouseX.toDouble(), (x + 5).toDouble(), totalSliderWidth.toDouble())
                     val newVal = (rangeMin + (rangeMax - rangeMin) * mousePercent).toInt()
                     if (RangeController.nearerThumb(newVal.toDouble(), slider1.toDouble(), slider2.toDouble()) == 0) {
@@ -735,7 +776,7 @@ class SettingComponents(private val module: Module) : Component() {
 
                 hoverAnim.direction = if (hoveringSwitch) Direction.FORWARDS else Direction.BACKWARDS
 
-                if (type == GuiEvents.CLICK && hoveringSwitch && button == 0) {
+                if (eventType == GuiEvents.CLICK && hoveringSwitch && button == 0) {
                     setting.toggle()
                 }
 
@@ -780,7 +821,7 @@ class SettingComponents(private val module: Module) : Component() {
                 val hoveringModeRect = isClickable(settingY + 5)
                         && RenderHelper.isHovering(x + 5, settingY + 5, width - 10, rectHeight + 7, mouseX, mouseY)
 
-                if (type == GuiEvents.CLICK && hoveringModeRect && button == 1) {
+                if (eventType == GuiEvents.CLICK && hoveringModeRect && button == 1) {
                     modeSettingClick[setting] = !modeSettingClick[setting]!!
                 }
                 hoverAnim.direction = if (hoveringModeRect) Direction.FORWARDS else Direction.BACKWARDS
@@ -829,7 +870,7 @@ class SettingComponents(private val module: Module) : Component() {
                         )
                     }
 
-                    if (type == GuiEvents.CLICK && button == 0 && hoveringMode) {
+                    if (eventType == GuiEvents.CLICK && button == 0 && hoveringMode) {
                         modeSettingClick[setting] = !modeSettingClick[setting]!!
                         setting.set(mode, true)
                     }
@@ -912,7 +953,7 @@ class SettingComponents(private val module: Module) : Component() {
                 val titleX = x + 5f
                 val textY = settingY + 4f
                 val textX = titleX + Fonts.InterMedium_18.stringWidth(startText).toFloat()
-                if (type == GuiEvents.CLICK) {
+                if (eventType == GuiEvents.CLICK) {
                     chosenText = if (mouseX.toFloat() in textX..(x + width) && mouseY.toFloat() in (textY - 2)..(textY + Fonts.InterMedium_18.height)) {
                         EditableText.forTextValue(setting)
                     } else null
@@ -935,7 +976,7 @@ class SettingComponents(private val module: Module) : Component() {
                 Fonts.InterMedium_18.drawString(startText, titleX, textY, textColor.rgb)
                 Fonts.InterMedium_18.drawString(valueText, textX, textY, textColor.rgb)
                 highlightCursor(textX)
-                setting.set(chosenText?.string ?: valueText, true)
+                if (supported) setting.set(chosenText?.string ?: valueText, true)
                 count++
             }
 
@@ -964,7 +1005,7 @@ class SettingComponents(private val module: Module) : Component() {
                     )
                 }
 
-                if (type == GuiEvents.CLICK && rowHovered && button == 0) {
+                if (eventType == GuiEvents.CLICK && rowHovered && button == 0) {
                     setting.openDialog()
                 }
 
@@ -1008,10 +1049,10 @@ class SettingComponents(private val module: Module) : Component() {
                 if (type == GuiEvents.RELEASE) {
                     draggingNumber = null
                 }
-                if (type == GuiEvents.CLICK && hoveringGraph && button == 0) {
+                if (eventType == GuiEvents.CLICK && hoveringGraph && button == 0) {
                     draggingNumber = setting
                 }
-                if (draggingNumber === setting && pointCount > 1) {
+                if (supported && draggingNumber === setting && pointCount > 1) {
                     val rel = ((mouseX - graphLeft) / graphWidth).coerceIn(0f, 1f)
                     val nearest = (rel * (pointCount - 1)).roundToInt().coerceIn(0, pointCount - 1)
                     val newY = (1f - ((mouseY - graphTop) / graphHeight)).coerceIn(0f, 1f)
@@ -1057,16 +1098,18 @@ class SettingComponents(private val module: Module) : Component() {
                 val previewX1 = previewX2 - previewSize
                 val previewY1 = settingY + 2
                 val previewY2 = previewY1 + previewSize
-                drawRect(previewX1, previewY1, previewX2, previewY2, currentColor.rgb)
+                val previewColor = if (supported) currentColor else RenderColor.interpolateColorC(currentColor, inactiveTextColor, .55f)
+                drawRect(previewX1, previewY1, previewX2, previewY2, previewColor.rgb)
                 val rainbowPreviewX2 = previewX1 - previewSize
                 val rainbowPreviewX1 = rainbowPreviewX2 - previewSize
                 if (rainbowPreviewX1 > x + 4) {
+                    val rainbowColor = ColorUtils.rainbow(setting.opacitySliderY)
                     drawRect(
                         rainbowPreviewX1,
                         previewY1,
                         rainbowPreviewX2,
                         previewY2,
-                        ColorUtils.rainbow(setting.opacitySliderY).rgb
+                        if (supported) rainbowColor.rgb else RenderColor.interpolateColorC(rainbowColor, inactiveTextColor, .55f).rgb
                     )
                 }
                 val rainbow = setting.rainbow
@@ -1089,7 +1132,7 @@ class SettingComponents(private val module: Module) : Component() {
                             mouseX,
                             mouseY
                         )
-                if (type == GuiEvents.CLICK && button in arrayOf(0, 1)) {
+                if (eventType == GuiEvents.CLICK && button in arrayOf(0, 1)) {
                     if (hoveringColorPreview) {
                         if (button == 0 && rainbow) setting.rainbow = false
                         if (button == 1) setting.showPicker = !setting.showPicker
@@ -1110,7 +1153,7 @@ class SettingComponents(private val module: Module) : Component() {
                     mouseX,
                     mouseY
                 )
-                if (type == GuiEvents.CLICK && button == 1 && hoveringHex) {
+                if (eventType == GuiEvents.CLICK && button == 1 && hoveringHex) {
                     setting.showOptions = !setting.showOptions
                 }
 
@@ -1145,10 +1188,10 @@ class SettingComponents(private val module: Module) : Component() {
                         val rgbaTextY = optionY - 2
                         val rgbaTextWidth = valueWidth
                         val rgbaTextHeight = Fonts.InterMedium_18.height + 4
-                        if (type == GuiEvents.CLICK && button == 0 &&
-                            mouseX.toFloat() >= rgbaTextX && mouseX.toFloat() <= rgbaTextX + rgbaTextWidth &&
-                            mouseY.toFloat() >= rgbaTextY && mouseY.toFloat() <= rgbaTextY + rgbaTextHeight
-                        ) {
+                        val rgbaClicked = eventType == GuiEvents.CLICK && button == 0 &&
+                            mouseX.toFloat() in rgbaTextX..rgbaTextX + rgbaTextWidth &&
+                            mouseY.toFloat() in rgbaTextY..rgbaTextY + rgbaTextHeight
+                        if (rgbaClicked) {
                             chosenText = EditableText.forRGBA(setting, index)
                             setting.rgbaIndex = index
                         }
@@ -1251,9 +1294,10 @@ class SettingComponents(private val module: Module) : Component() {
                     val inOpacitySlider = (mouseX in (opacityStartX - 1)..(opacityEndX + 1) &&
                             mouseY in colorPickerStartY until (colorPickerStartY + hueSliderHeight))
                     val sliderType = setting.lastChosenSlider
-                    if ((type == GuiEvents.CLICK && button == 0 && (inColorPicker || inHueSlider || inOpacitySlider))
-                        || (sliderValueHeld == setting && setting.lastChosenSlider != null)
-                    ) {
+                    val clickedColourSlider = eventType == GuiEvents.CLICK && button == 0 &&
+                        (inColorPicker || inHueSlider || inOpacitySlider)
+                    val draggingColourSlider = sliderValueHeld == setting && setting.lastChosenSlider != null
+                    if (supported && (clickedColourSlider || draggingColourSlider)) {
                         if (inColorPicker && (sliderType == null || sliderType == ColorValue.SliderType.COLOR)) {
                             val newS = ((mouseX - colorPickerStartX) / colorPickerWidth.toFloat()).coerceIn(0f, 1f)
                             val newB = (1.0f - (mouseY - colorPickerStartY) / colorPickerHeight.toFloat()).coerceIn(0f, 1f)
@@ -1298,7 +1342,7 @@ class SettingComponents(private val module: Module) : Component() {
             // ----- FontValue -----
             if (setting is FontValue) {
                 val displayText = setting.displayName
-                val textColor = Color(255, 255, 255, alphaAnimation)
+
                 val regularFontWidth = Fonts.InterMedium_18.stringWidth(displayText).toFloat()
 
                 val titleX = x + width / 2f - regularFontWidth / 2f
@@ -1318,7 +1362,7 @@ class SettingComponents(private val module: Module) : Component() {
                             mouseY
                         )
 
-                if (type == GuiEvents.CLICK && hoveringFont) {
+                if (eventType == GuiEvents.CLICK && hoveringFont) {
                     if (button == 0) {
                         setting.next()
                     } else if (button == 1) {
@@ -1353,7 +1397,7 @@ class SettingComponents(private val module: Module) : Component() {
                         )
                     }
 
-                    if (type == GuiEvents.CLICK && hoveringRow && button == 0) {
+                    if (eventType == GuiEvents.CLICK && hoveringRow && button == 0) {
                         setting.toggle(choice)
                     }
 
@@ -1410,7 +1454,7 @@ class SettingComponents(private val module: Module) : Component() {
                     if (accent) accentedColor2.rgb else textColor.rgb
                 )
 
-                if (type == GuiEvents.CLICK && hoveringKey && button == 0) {
+                if (eventType == GuiEvents.CLICK && hoveringKey && button == 0) {
                     bindingKeyValue = setting
                     return true
                 }
@@ -1441,7 +1485,7 @@ class SettingComponents(private val module: Module) : Component() {
                     val hoveringField = isClickable(fieldY)
                             && RenderHelper.isHovering(fieldX, fieldY, fieldWidth, fieldHeight, mouseX, mouseY)
 
-                    if (type == GuiEvents.CLICK && hoveringField && button == 0) {
+                    if (eventType == GuiEvents.CLICK && hoveringField && button == 0) {
                         commitVec3()
                         editingVec3 = setting
                         editingVec3Component = i
@@ -1471,6 +1515,7 @@ class SettingComponents(private val module: Module) : Component() {
 
                 count += 1
             }
+            if (!supported) drawUnsupportedMarker(x + 2f, settingY + rectHeight / 2f, inactiveTextColor, darkRectColor)
 
             // Render the key bind
             val bind = (safeKeyName(module.keyBind) ?: "None")
@@ -1526,6 +1571,13 @@ class SettingComponents(private val module: Module) : Component() {
         fun renderNode(setting: Value<*>): Boolean {
             if (setting is Configurable) {
                 val groupY = roundToHalf(y + (count * rectHeight)).toFloat()
+                val groupSupported = setting.isSupported()
+                val groupTextColor = if (groupSupported) textColor else inactiveTextColor
+                val groupAccentColor = if (groupSupported) {
+                    if (accent) accentedColor2 else textColor
+                } else {
+                    inactiveTextColor
+                }
 
                 // Section bar behind the group header so nested settings read as a clear block.
                 drawCustomShapeWithRadius(
@@ -1534,18 +1586,30 @@ class SettingComponents(private val module: Module) : Component() {
                 )
                 drawCustomShapeWithRadius(
                     x + 4, groupY + 2, 2f, rectHeight * 0.8f - 2, 1f,
-                    if (accent) accentedColor2 else textColor
+                    groupAccentColor
                 )
 
                 val arrow = if (setting.groupExpanded) "-" else "+"
-                Fonts.InterBold_18.drawString(arrow, x + 9, groupY + 5, textColor.rgb)
-                Fonts.InterBold_18.drawString(setting.name, x + 17, groupY + 5, textColor.rgb)
+                Fonts.InterBold_18.drawString(arrow, x + 9, groupY + 5, groupTextColor.rgb)
+                Fonts.InterBold_18.drawString(setting.name, x + 17, groupY + 5, groupTextColor.rgb)
 
                 // Hit-box must match the 0.8-row advance, otherwise it bleeds over the first
                 // child row; consuming the toggle click keeps the same pass from re-entering
                 // the freshly expanded children with the same event.
                 val headerHover = isClickable(groupY + 2)
                         && RenderHelper.isHovering(x + 5, groupY + 2, width - 10, rectHeight * 0.8f - 2, mouseX, mouseY)
+                val groupDescription = setting.description
+                val groupReason = setting.unsupportedReason
+                if (headerHover && (groupDescription != null || groupReason != null)) {
+                    hoverDescription = when {
+                        groupReason != null && groupDescription != null -> "$groupDescription — $groupReason"
+                        groupReason != null -> groupReason
+                        else -> groupDescription
+                    }
+                }
+                if (!groupSupported) {
+                    drawUnsupportedMarker(x + 2f, groupY + rectHeight * 0.4f, inactiveTextColor, darkRectColor)
+                }
                 if (type == GuiEvents.CLICK && headerHover && button == 0) {
                     setting.groupExpanded = !setting.groupExpanded
                     return true
@@ -1604,6 +1668,11 @@ class SettingComponents(private val module: Module) : Component() {
 
     private fun commitVec3() {
         val target = editingVec3 ?: return
+        if (!target.isSupported()) {
+            editingVec3 = null
+            vec3Buffer = ""
+            return
+        }
         val parsed = vec3Buffer.toDoubleOrNull() ?: return
         when (editingVec3Component) {
             0 -> target.x = parsed
@@ -1613,12 +1682,25 @@ class SettingComponents(private val module: Module) : Component() {
     }
 
     /**
-     * A setting renders when it passes its own support gate, and - for a nested group - only when it
-     * has at least one visible descendant, so groups whose children are all gated off for the current
-     * mode/style disappear instead of leaving an empty header.
+     * A setting renders when it passes its own visibility gate, and - for a nested group - only when it
+     * has at least one visible descendant, so groups whose children are all hidden or excluded
+     * disappear instead of leaving an empty header.
      */
     private fun settingVisible(value: Value<*>): Boolean =
-        value.shouldRender() && (value !is Configurable || value.values.any { settingVisible(it) })
+        value.shouldDisplay() && (value !is Configurable || value.values.any { settingVisible(it) })
+
+    private fun drawUnsupportedMarker(centerX: Float, centerY: Float, color: Color, background: Color) {
+        RenderPrimitives.drawCircle(centerX, centerY, 2f, color.rgb)
+        RenderPrimitives.drawCircle(centerX, centerY, 1f, background.rgb)
+        RenderPrimitives.drawLine(
+            (centerX - 1.4f).toDouble(),
+            (centerY + 1.4f).toDouble(),
+            (centerX + 1.4f).toDouble(),
+            (centerY - 1.4f).toDouble(),
+            color.rgb,
+            1f
+        )
+    }
 
     private fun isClickable(y: Float): Boolean {
         return y > panelLimitY && y < panelLimitY + 17 + Main.allowedClickGuiHeight

@@ -93,20 +93,7 @@ class RangeSetting(
         RoundedUtil.drawCircle(startX - 3, barY - 2, 5.5f, NeverloseGui.neverlosecolor)
         RoundedUtil.drawCircle(endX - 3, barY - 2, 5.5f, NeverloseGui.neverlosecolor)
 
-        if (draggingLeft || draggingRight) {
-            val percent = SliderMath.percentFromMouse(mouseX.toDouble(), barX.toDouble(), 60.0)
-            val newValue = SliderMath.valueFromPercent(percent, minimum, maximum)
-
-            intRange?.let {
-                if (draggingLeft) it.setFirst(MathHelper.floor_double(newValue).coerceAtMost(it.get().last), true)
-                if (draggingRight) it.setLast(MathHelper.floor_double(newValue).coerceAtLeast(it.get().first), true)
-            }
-
-            floatRange?.let {
-                if (draggingLeft) it.setFirst(newValue.toFloat().coerceAtMost(it.get().endInclusive), true)
-                if (draggingRight) it.setLast(newValue.toFloat().coerceAtLeast(it.get().start), true)
-            }
-        }
+        if (draggingLeft || draggingRight) applyDrag(mouseX, barX, minimum, maximum)
 
         val valueString = when {
             intRange != null -> "${intRange.get().first} - ${intRange.get().last}${intRange.suffix ?: ""}"
@@ -133,6 +120,29 @@ class RangeSetting(
             (mainy + rangeY + 58).toFloat(),
             if (gui.light) Color(95, 95, 95).rgb else -1
         )
+    }
+
+    private fun applyDrag(mouseX: Int, barX: Float, minimum: Double, maximum: Double) {
+        if (!setting.isSupported()) {
+            draggingLeft = false
+            draggingRight = false
+            return
+        }
+
+        val percent = SliderMath.percentFromMouse(mouseX.toDouble(), barX.toDouble(), 60.0)
+        val newValue = SliderMath.valueFromPercent(percent, minimum, maximum)
+        val intRange = setting as? IntRangeValue
+        val floatRange = setting as? FloatRangeValue
+
+        intRange?.let {
+            if (draggingLeft) it.setFirst(MathHelper.floor_double(newValue).coerceAtMost(it.get().last), true)
+            if (draggingRight) it.setLast(MathHelper.floor_double(newValue).coerceAtLeast(it.get().first), true)
+        }
+
+        floatRange?.let {
+            if (draggingLeft) it.setFirst(newValue.toFloat().coerceAtMost(it.get().endInclusive), true)
+            if (draggingRight) it.setLast(newValue.toFloat().coerceAtLeast(it.get().start), true)
+        }
     }
 
     override fun mouseClicked(mouseX: Int, mouseY: Int, mouseButton: Int) {

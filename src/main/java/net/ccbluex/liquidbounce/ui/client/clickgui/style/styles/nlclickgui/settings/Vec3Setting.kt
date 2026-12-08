@@ -88,6 +88,8 @@ class Vec3Setting(setting: Vec3Value, moduleRender: NlModule) : Downward<Vec3Val
         }
     }
 
+    override fun hasKeyboardFocus(): Boolean = editingComponent != -1
+
     private fun commit() {
         if (editingComponent < 0) return
         val parsed = buffer.toDoubleOrNull() ?: return

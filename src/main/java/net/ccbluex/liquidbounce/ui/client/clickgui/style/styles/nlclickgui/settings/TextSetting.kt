@@ -97,4 +97,6 @@ class TextSetting(setting: TextValue, moduleRender: NlModule) : Downward<TextVal
             }
         }
     }
+
+    override fun hasKeyboardFocus(): Boolean = editing
 }

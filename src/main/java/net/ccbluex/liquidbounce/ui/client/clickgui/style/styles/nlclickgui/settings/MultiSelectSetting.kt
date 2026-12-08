@@ -64,7 +64,7 @@ class MultiSelectSetting(setting: MultiSelectValue, moduleRender: NlModule) : Do
             length
         )
 
-        if (setting.openList) {
+        if (setting.openList && setting.isSupported()) {
             GL11.glTranslatef(0f, 0f, 2f)
             RenderUtil.drawRoundedRect(
                 (mainx + 170 + x).toFloat(),
