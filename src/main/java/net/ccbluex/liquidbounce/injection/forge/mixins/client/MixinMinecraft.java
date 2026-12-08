@@ -26,6 +26,7 @@ import net.ccbluex.liquidbounce.ui.client.gui.GuiMainMenu;
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.nextgen.NextGenVirtualScreenRouter;
 import net.ccbluex.liquidbounce.utils.attack.CPSCounter;
 import net.ccbluex.liquidbounce.utils.client.ClientUtils;
+import net.ccbluex.liquidbounce.utils.client.LunarCompat;
 import net.ccbluex.liquidbounce.utils.inventory.SilentHotbar;
 import net.ccbluex.liquidbounce.utils.io.MiscUtils;
 import net.ccbluex.liquidbounce.utils.render.IconUtils;
@@ -155,7 +156,7 @@ public abstract class MixinMinecraft {
 
     @Inject(method = "createDisplay", at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/Display;setTitle(Ljava/lang/String;)V", shift = At.Shift.AFTER, remap = false))
     private void createDisplay(CallbackInfo callbackInfo) {
-        if (ClientConfiguration.INSTANCE.getClientTitle()) {
+        if (!LunarCompat.isLunar() && ClientConfiguration.INSTANCE.getClientTitle()) {
             Display.setTitle(FDPClient.INSTANCE.getClientTitle());
         }
     }
@@ -169,7 +170,7 @@ public abstract class MixinMinecraft {
             ScaledResolution scaledResolution = new ScaledResolution(mc);
             currentScreen.setWorldAndResolution(mc, scaledResolution.getScaledWidth(), scaledResolution.getScaledHeight());
             skipRenderWorld = false;
-        } else if (currentScreen instanceof net.minecraft.client.gui.GuiMainMenu || (currentScreen != null && currentScreen.getClass().getName().startsWith("net.labymod") && currentScreen.getClass().getSimpleName().equals("ModGuiMainMenu"))) {
+        } else if (!LunarCompat.isLunar() && (currentScreen instanceof net.minecraft.client.gui.GuiMainMenu || (currentScreen != null && currentScreen.getClass().getName().startsWith("net.labymod") && currentScreen.getClass().getSimpleName().equals("ModGuiMainMenu")))) {
             currentScreen = new GuiMainMenu();
 
             ScaledResolution scaledResolution = new ScaledResolution(mc);
@@ -244,7 +245,7 @@ public abstract class MixinMinecraft {
 
     @Inject(method = "setWindowIcon", at = @At("HEAD"), cancellable = true)
     private void setWindowIcon(CallbackInfo callbackInfo) {
-        if (Util.getOSType() != Util.EnumOS.OSX) {
+        if (!LunarCompat.isLunar() && Util.getOSType() != Util.EnumOS.OSX) {
             if (ClientConfiguration.INSTANCE.getClientTitle()) {
                 if (IconUtils.initLwjglIcon()) {
                     callbackInfo.cancel();

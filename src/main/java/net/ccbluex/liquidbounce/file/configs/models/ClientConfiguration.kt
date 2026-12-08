@@ -7,6 +7,7 @@ package net.ccbluex.liquidbounce.file.configs.models
 
 import net.ccbluex.liquidbounce.FDPClient
 import net.ccbluex.liquidbounce.config.Configurable
+import net.ccbluex.liquidbounce.utils.client.LunarCompat
 import net.ccbluex.liquidbounce.utils.client.MinecraftInstance
 import net.ccbluex.liquidbounce.utils.client.MinecraftInstance.Companion
 import net.ccbluex.liquidbounce.utils.render.IconUtils
@@ -27,6 +28,7 @@ object ClientConfiguration : Configurable("ClientConfiguration"), MinecraftInsta
     var ignoredUpdateVersion by text("IgnoredUpdateVersion", "")
 
     fun updateClientWindow() {
+        if (LunarCompat.isLunar) return
         if (clientTitle) {
             // Set FDP title
             Display.setTitle(FDPClient.clientTitle)

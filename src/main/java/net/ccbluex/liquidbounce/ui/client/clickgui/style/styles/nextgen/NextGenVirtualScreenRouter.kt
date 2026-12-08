@@ -9,6 +9,7 @@ import net.ccbluex.liquidbounce.features.module.modules.client.ClickGUIModule
 import net.ccbluex.liquidbounce.ui.client.altmanager.GuiAltManager
 import net.ccbluex.liquidbounce.ui.client.gui.GuiMainMenu
 import net.ccbluex.liquidbounce.ui.client.gui.multiplayer.GuiServerSelect
+import net.ccbluex.liquidbounce.utils.client.LunarCompat
 import net.ccbluex.liquidbounce.utils.client.MinecraftInstance
 import net.minecraft.client.gui.GuiDisconnected
 import net.minecraft.client.gui.GuiMultiplayer
@@ -58,8 +59,8 @@ object NextGenVirtualScreenRouter : MinecraftInstance {
     }
 
     private fun routeFor(screen: GuiScreen): String? = when (screen) {
-        is net.minecraft.client.gui.GuiMainMenu, is GuiMainMenu -> "title"
-        is GuiMultiplayer, is GuiServerSelect -> "multiplayer"
+        is net.minecraft.client.gui.GuiMainMenu, is GuiMainMenu -> "title".takeUnless { LunarCompat.isLunar }
+        is GuiMultiplayer, is GuiServerSelect -> "multiplayer".takeUnless { LunarCompat.isLunar }
         is GuiSelectWorld -> "singleplayer"
         is GuiAltManager -> "altmanager"
         is GuiDisconnected -> "disconnected"

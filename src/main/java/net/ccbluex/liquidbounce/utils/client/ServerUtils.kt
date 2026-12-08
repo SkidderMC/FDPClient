@@ -6,7 +6,6 @@
 package net.ccbluex.liquidbounce.utils.client
 
 import kotlinx.coroutines.launch
-import net.ccbluex.liquidbounce.ui.client.gui.GuiMainMenu
 import net.ccbluex.liquidbounce.utils.kotlin.SharedScopes
 import net.ccbluex.liquidbounce.utils.timing.MSTimer
 import net.minecraft.client.gui.GuiMultiplayer
@@ -48,7 +47,7 @@ object ServerUtils : MinecraftInstance {
                     serverAddress.port,
                     mc.gameSettings.isUsingNativeTransport
                 )
-                networkManager.netHandler = NetHandlerLoginClient(networkManager, mc, GuiMainMenu())
+                networkManager.netHandler = NetHandlerLoginClient(networkManager, mc, LunarCompat.mainMenu())
 
                 networkManager.sendPacket(
                     C00Handshake(47, serverAddress.ip, serverAddress.port, EnumConnectionState.LOGIN, true)
@@ -58,7 +57,7 @@ object ServerUtils : MinecraftInstance {
                     C00PacketLoginStart(mc.session.profile)
                 )
             }
-        } else mc.displayGuiScreen(GuiConnecting(net.ccbluex.liquidbounce.ui.client.gui.multiplayer.GuiServerSelect(GuiMainMenu()), mc, server))
+        } else mc.displayGuiScreen(GuiConnecting(LunarCompat.serverList(), mc, server))
     }
 
     /**
