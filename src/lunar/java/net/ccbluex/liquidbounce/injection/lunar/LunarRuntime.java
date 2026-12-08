@@ -19,7 +19,9 @@ public final class LunarRuntime {
     private LunarRuntime() { }
 
     public static void frame() {
-        if (Boolean.getBoolean("fdpclient.lunar.late"))
+        boolean late = Boolean.getBoolean("fdpclient.lunar.late");
+        if (late || Boolean.getBoolean("fdpclient.lunar.early")) LunarGlState.repairFrame();
+        if (late)
             net.ccbluex.liquidbounce.injection.bootstrap.LateRuntime.releaseUiState(Minecraft.getMinecraft().currentScreen);
     }
 

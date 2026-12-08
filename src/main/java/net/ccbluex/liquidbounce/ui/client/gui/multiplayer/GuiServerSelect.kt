@@ -173,14 +173,23 @@ class GuiServerSelect(private val prevGui: GuiScreen) : AbstractScreen() {
     private fun resetGuiState() {
         GL20.glUseProgram(0)
         GL11.glDisable(GL11.GL_STENCIL_TEST)
+        GlStateManager.enableDepth()
         GlStateManager.disableDepth()
+        GlStateManager.depthMask(false)
         GlStateManager.depthMask(true)
+        GlStateManager.enableLighting()
         GlStateManager.disableLighting()
+        GlStateManager.disableTexture2D()
         GlStateManager.enableTexture2D()
+        GlStateManager.disableBlend()
         GlStateManager.enableBlend()
+        GlStateManager.tryBlendFuncSeparate(1, 0, 1, 0)
         GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0)
+        GlStateManager.disableAlpha()
         GlStateManager.enableAlpha()
+        GlStateManager.alphaFunc(519, 0f)
         GlStateManager.alphaFunc(516, 0.1f)
+        GlStateManager.resetColor()
         GlStateManager.color(1f, 1f, 1f, 1f)
     }
 
@@ -536,99 +545,102 @@ class GuiServerSelect(private val prevGui: GuiScreen) : AbstractScreen() {
         processPendingPings()
 
         assumeNonVolatile = true
-        drawBackground(0)
-        resetGuiState()
+        try {
+            drawBackground(0)
+            resetGuiState()
 
-        val open = dialog != Dialog.NONE
-        val mx = if (open) -1 else mouseX
-        val my = if (open) -1 else mouseY
+            val open = dialog != Dialog.NONE
+            val mx = if (open) -1 else mouseX
+            val my = if (open) -1 else mouseY
 
-        // logo
-        image(logo, margin, margin, 44, 44)
+            // logo
+            image(logo, margin, margin, 44, 44)
 
-        drawAccountCard(mx, my)
+            drawAccountCard(mx, my)
 
-        // option bar
-        val barX = margin
-        val barW = width - margin * 2f
-        rr(barX, barY, barW, barH, 5f, panelBg)
+            // option bar
+            val barX = margin
+            val barW = width - margin * 2f
+            rr(barX, barY, barW, barH, 5f, panelBg)
 
-        val toggleLabel = "Online only"
-        val toggleLabelW = optionToggleLabelW()
-        val toggleX = optionToggleX()
-        drawGameText(Fonts.fontSemibold35, toggleLabel, toggleX - 8f - toggleLabelW, barY + barH / 2f - 4f, textColor, shadow = true)
-        drawToggle(toggleX, barY + (barH - toggleH) / 2f, toggleW, toggleH, onlineOnly)
+            val toggleLabel = "Online only"
+            val toggleLabelW = optionToggleLabelW()
+            val toggleX = optionToggleX()
+            drawGameText(Fonts.fontSemibold35, toggleLabel, toggleX - 8f - toggleLabelW, barY + barH / 2f - 4f, textColor, shadow = true)
+            drawToggle(toggleX, barY + (barH - toggleH) / 2f, toggleW, toggleH, onlineOnly)
 
-        val searchX = barX + 12f
-        drawUiIcon(UiIcon.SEARCH, searchX, barY + (barH - 12f) / 2f, 12f, accent.rgb)
-        if (searchText.isEmpty() && !searchFocused) {
-            drawGameText(Fonts.fontSemibold35, "Search...", searchX + 20f, barY + barH / 2f - 4f, dimColor, shadow = true)
-        } else {
-            val caret = if (searchFocused && (System.currentTimeMillis() / 500) % 2 == 0L) "_" else ""
-            drawGameText(Fonts.fontSemibold35, searchText + caret, searchX + 20f, barY + barH / 2f - 4f, textColor, shadow = true)
-        }
-
-        // list
-        val listH = listBottom - listTop
-        rr(margin, listTop, width - margin * 2f, listH, 5f, panelBg)
-
-        val indices = filteredIndices()
-        val contentHeight = indices.size * (cardHeight + cardGap)
-        maxScroll = (contentHeight - listH + cardGap).coerceAtLeast(0f)
-        scroll = scroll.coerceIn(0f, maxScroll)
-
-        GL11.glEnable(GL11.GL_SCISSOR_TEST)
-        RenderHelper.scissor(margin.toDouble(), listTop.toDouble(), (width - margin * 2f).toDouble(), listH.toDouble())
-        var cardY = listTop + cardGap - scroll
-        if (indices.isEmpty()) {
-            val msg = if (serverList.countServers() == 0) "No servers added yet - click Add or Direct" else "No servers match your filter"
-            drawGameText(Fonts.fontSemibold35, msg, margin + (width - margin * 2f - gameTextWidth(Fonts.fontSemibold35, msg)) / 2f, listTop + listH / 2f - 6f, dimColor)
-        }
-        for (idx in indices) {
-            if (cardY + cardHeight >= listTop && cardY <= listBottom) {
-                val hovered = !open && RenderHelper.isHovering(cardX, cardY, cardW, cardHeight, mx, my) && my >= listTop && my <= listBottom
-                drawServerCard(serverList.getServerData(idx), idx, cardX, cardY, cardW, hovered, mx, my)
+            val searchX = barX + 12f
+            drawUiIcon(UiIcon.SEARCH, searchX, barY + (barH - 12f) / 2f, 12f, accent.rgb)
+            if (searchText.isEmpty() && !searchFocused) {
+                drawGameText(Fonts.fontSemibold35, "Search...", searchX + 20f, barY + barH / 2f - 4f, dimColor, shadow = true)
+            } else {
+                val caret = if (searchFocused && (System.currentTimeMillis() / 500) % 2 == 0L) "_" else ""
+                drawGameText(Fonts.fontSemibold35, searchText + caret, searchX + 20f, barY + barH / 2f - 4f, textColor, shadow = true)
             }
-            cardY += cardHeight + cardGap
+
+            // list
+            val listH = listBottom - listTop
+            rr(margin, listTop, width - margin * 2f, listH, 5f, panelBg)
+
+            val indices = filteredIndices()
+            val contentHeight = indices.size * (cardHeight + cardGap)
+            maxScroll = (contentHeight - listH + cardGap).coerceAtLeast(0f)
+            scroll = scroll.coerceIn(0f, maxScroll)
+
+            GL11.glEnable(GL11.GL_SCISSOR_TEST)
+            RenderHelper.scissor(margin.toDouble(), listTop.toDouble(), (width - margin * 2f).toDouble(), listH.toDouble())
+            var cardY = listTop + cardGap - scroll
+            if (indices.isEmpty()) {
+                val msg = if (serverList.countServers() == 0) "No servers added yet - click Add or Direct" else "No servers match your filter"
+                drawGameText(Fonts.fontSemibold35, msg, margin + (width - margin * 2f - gameTextWidth(Fonts.fontSemibold35, msg)) / 2f, listTop + listH / 2f - 6f, dimColor)
+            }
+            for (idx in indices) {
+                if (cardY + cardHeight >= listTop && cardY <= listBottom) {
+                    val hovered = !open && RenderHelper.isHovering(cardX, cardY, cardW, cardHeight, mx, my) && my >= listTop && my <= listBottom
+                    drawServerCard(serverList.getServerData(idx), idx, cardX, cardY, cardW, hovered, mx, my)
+                }
+                cardY += cardHeight + cardGap
+            }
+            GL11.glDisable(GL11.GL_SCISSOR_TEST)
+            resetGuiState()
+
+            if (maxScroll > 0f) {
+                val sbH = (listH * (listH / contentHeight)).coerceAtLeast(20f)
+                val sbY = listTop + (scroll / maxScroll) * (listH - sbH)
+                rr(width - margin - 3f, sbY, 3f, sbH, 1.5f, Color(255, 255, 255, 90))
+            }
+
+            // native bottom buttons (drawn by super) - hidden under the modal backdrop when open
+            buttonList.forEach { it.enabled = !open }
+            resetGuiState()
+            super.drawScreen(mouseX, mouseY, partialTicks)
+            resetGuiState()
+
+            // icon next to each native button label (grouped left of the centered text)
+            val labelFont = Fonts.fontSemibold35
+            for (b in buttonList) {
+                val icon = when (b.id) {
+                    0 -> UiIcon.ADD
+                    1 -> UiIcon.DIRECT
+                    2 -> UiIcon.REFRESH
+                    3 -> UiIcon.BACK
+                    else -> null
+                } ?: continue
+                val labelW = gameTextWidth(labelFont, b.displayString)
+                val iconSize = if (b.id == 2) 10f else 11f
+                val gap = if (b.id == 2) 14f else 8f
+                val iconX = b.xPosition + b.width / 2f - labelW / 2f - iconSize - gap
+                drawUiIcon(icon, iconX, b.yPosition + b.height / 2f - iconSize / 2f, iconSize, 0xE0E0E0)
+            }
+
+            // modal on top of everything
+            dialogAnim = (dialogAnim + (if (open) 0.18f else -0.22f)).coerceIn(0f, 1f)
+            if (dialogAnim > 0.001f) drawDialog(mouseX, mouseY)
+        } finally {
+            GL11.glDisable(GL11.GL_SCISSOR_TEST)
+            GlStateManager.resetColor()
+            assumeNonVolatile = false
         }
-        GL11.glDisable(GL11.GL_SCISSOR_TEST)
-        resetGuiState()
-
-        if (maxScroll > 0f) {
-            val sbH = (listH * (listH / contentHeight)).coerceAtLeast(20f)
-            val sbY = listTop + (scroll / maxScroll) * (listH - sbH)
-            rr(width - margin - 3f, sbY, 3f, sbH, 1.5f, Color(255, 255, 255, 90))
-        }
-
-        // native bottom buttons (drawn by super) - hidden under the modal backdrop when open
-        buttonList.forEach { it.enabled = !open }
-        resetGuiState()
-        super.drawScreen(mouseX, mouseY, partialTicks)
-        resetGuiState()
-
-        // icon next to each native button label (grouped left of the centered text)
-        val labelFont = Fonts.fontSemibold35
-        for (b in buttonList) {
-            val icon = when (b.id) {
-                0 -> UiIcon.ADD
-                1 -> UiIcon.DIRECT
-                2 -> UiIcon.REFRESH
-                3 -> UiIcon.BACK
-                else -> null
-            } ?: continue
-            val labelW = gameTextWidth(labelFont, b.displayString)
-            val iconSize = if (b.id == 2) 10f else 11f
-            val gap = if (b.id == 2) 14f else 8f
-            val iconX = b.xPosition + b.width / 2f - labelW / 2f - iconSize - gap
-            drawUiIcon(icon, iconX, b.yPosition + b.height / 2f - iconSize / 2f, iconSize, 0xE0E0E0)
-        }
-
-        // modal on top of everything
-        dialogAnim = (dialogAnim + (if (open) 0.18f else -0.22f)).coerceIn(0f, 1f)
-        if (dialogAnim > 0.001f) drawDialog(mouseX, mouseY)
-
-        GlStateManager.resetColor()
-        assumeNonVolatile = false
     }
 
     private fun drawServerCard(data: ServerData, index: Int, x: Float, y: Float, w: Float, hovered: Boolean, mouseX: Int, mouseY: Int) {

@@ -69,6 +69,9 @@ class AWTFontRenderer(
 
         private var gcTicks = 0
 
+        private var vanillaGlyphsUnavailable =
+            java.lang.Boolean.getBoolean("fdpclient.lunar.early") || java.lang.Boolean.getBoolean("fdpclient.lunar.late")
+
         /**
          * Should be called each frame or so. Every 600 frames, we run garbage collection
          * on every active font renderer.
@@ -157,105 +160,118 @@ class AWTFontRenderer(
      * Draw [text] at ([x], [y]) with [color]. Scales by 0.25 => typical UI text size.
      */
     fun drawString(text: String, x: Double, y: Double, color: Int) {
-        // Scale down => 0.25 => then everything is "2 * x" in real coords
+        val cached = cachedStringFonts[text]
+        val needsVanillaGlyphs = cached == null && prepareGlyphs(text)
+
         glPushMatrix()
-        glScaled(0.25, 0.25, 0.25)
+        try {
+            glScaled(0.25, 0.25, 0.25)
+            glTranslated(x * 2.0, y * 2.0 - 2.0, 0.0)
+            bindAtlas()
 
-        // Shift to final position
-        glTranslated(x * 2.0, y * 2.0 - 2.0, 0.0)
+            val (alpha, red, green, blue) = ColorUtils.unpackARGBFloatValue(color)
+            glColor4f(red, green, blue, alpha)
 
+            when {
+                cached != null -> {
+                    glCallList(cached.displayList)
+                    cached.lastUsage = System.currentTimeMillis()
+                }
+                assumeNonVolatile && !needsVanillaGlyphs -> renderToDisplayList(text)
+                else -> renderGlyphs(text)
+            }
+        } finally {
+            glPopMatrix()
+        }
+    }
+
+    private fun renderToDisplayList(text: String) {
+        val listID = glGenLists(1)
+        if (listID == 0) {
+            renderGlyphs(text)
+            return
+        }
+        glNewList(listID, GL_COMPILE_AND_EXECUTE)
+        var compiled = false
+        try {
+            renderGlyphs(text)
+            compiled = true
+        } finally {
+            glEndList()
+            if (compiled) cachedStringFonts[text] = CachedFont(listID, System.currentTimeMillis())
+            else glDeleteLists(listID, 1)
+        }
+    }
+
+    private fun prepareGlyphs(text: String): Boolean {
+        var needsVanillaGlyphs = false
+        for (char in text) {
+            if (charLocations.getOrNull(char.code) == null && getOrCreateDynamicGlyph(char) == null) {
+                needsVanillaGlyphs = true
+            }
+        }
+        return needsVanillaGlyphs
+    }
+
+    private fun renderGlyphs(text: String) {
+        var currX = 0f
+        var fallbackWidth = 0f
+        var batching = true
+        glBegin(GL_QUADS)
+        try {
+            for (char in text) {
+                val drawX = currX + fallbackWidth * 4f
+                val loc = charLocations.getOrNull(char.code)
+                if (loc != null) {
+                    drawChar(loc, drawX, 0f)
+                    currX += loc.width - 8f
+                    continue
+                }
+
+                glEnd()
+                batching = false
+                val glyph = dynamicGlyphs[char]
+                if (glyph != null) {
+                    drawDynamicChar(glyph, drawX, 0f)
+                    currX += glyph.width - 8f
+                } else {
+                    fallbackWidth += drawVanillaGlyph(char, currX, fallbackWidth)
+                }
+                bindAtlas()
+                glBegin(GL_QUADS)
+                batching = true
+            }
+        } finally {
+            if (batching) glEnd()
+        }
+    }
+
+    private fun drawVanillaGlyph(char: Char, currX: Float, fallbackWidth: Float): Float {
+        if (vanillaGlyphsUnavailable) return 0f
+        GlStateManager.resetColor()
+        glPushMatrix()
+        return try {
+            val rev = 4.0f
+            glScalef(rev, rev, rev)
+            val scale = font.size / 32.0f
+            glScalef(scale, scale, 1.0f)
+            mc.fontRendererObj.posY = 1.0f
+            mc.fontRendererObj.posX = (currX / rev) + fallbackWidth
+            mc.fontRendererObj.renderUnicodeChar(char, false).coerceAtLeast(0f)
+        } catch (e: Throwable) {
+            vanillaGlyphsUnavailable = true
+            0f
+        } finally {
+            glPopMatrix()
+        }
+    }
+
+    private fun bindAtlas() {
         if (loadingScreen) {
             glBindTexture(GL_TEXTURE_2D, textureID)
         } else {
             bindTexture(textureID)
         }
-
-        // Extract ARGB
-        val (alpha, red, green, blue) = ColorUtils.unpackARGBFloatValue(color)
-        glColor4f(red, green, blue, alpha)
-
-        // 1) If we've cached this text, just call the display list
-        val cached = cachedStringFonts[text]
-        if (cached != null) {
-            glCallList(cached.displayList)
-            cached.lastUsage = System.currentTimeMillis()
-            glPopMatrix()
-            return
-        }
-
-        // 2) Not cached => build it now
-        var listID = -1
-        if (assumeNonVolatile) {
-            listID = glGenLists(1)
-            glNewList(listID, GL_COMPILE_AND_EXECUTE)
-        }
-
-        glBegin(GL_QUADS)
-
-        var currX = 0f
-        var fallbackWidth = 0f // fallback for MC glyphs
-
-        for (char in text) {
-            val loc = charLocations.getOrNull(char.code)
-            if (loc != null) {
-                drawChar(loc, currX + (fallbackWidth * 4f), 0f)
-                currX += (loc.width - 8f)
-                continue
-            }
-
-            // High-quality on-demand glyph for characters outside the baked range
-            val glyph = getOrCreateDynamicGlyph(char)
-            if (glyph != null) {
-                glEnd()
-                drawDynamicChar(glyph, currX + (fallbackWidth * 4f), 0f)
-                if (loadingScreen) {
-                    glBindTexture(GL_TEXTURE_2D, textureID)
-                } else {
-                    bindTexture(textureID)
-                }
-                glBegin(GL_QUADS)
-                currX += (glyph.width - 8f)
-                continue
-            }
-
-            // Fallback => break quads, draw with MC font (chars the AWT font cannot display)
-            glEnd()
-            GlStateManager.resetColor()
-
-            glPushMatrix()
-
-            // Because we scaled by 0.25 => revert
-            val rev = 4.0f
-            glScalef(rev, rev, rev)
-
-            // Then scale by (font.size / 32.0)
-            val scale = font.size / 32.0f
-            glScalef(scale, scale, 1.0f)
-
-            mc.fontRendererObj.posY = 1.0f
-            mc.fontRendererObj.posX = (currX / rev) + fallbackWidth
-
-            val fallbackW = mc.fontRendererObj.renderUnicodeChar(char, false).coerceAtLeast(0f)
-            fallbackWidth += fallbackW
-
-            if (loadingScreen) {
-                glBindTexture(GL_TEXTURE_2D, textureID)
-            } else {
-                bindTexture(textureID)
-            }
-            glPopMatrix()
-            glBegin(GL_QUADS)
-        }
-
-        glEnd()
-
-        if (assumeNonVolatile && listID >= 0) {
-            // Insert into our LRU + time-based map
-            cachedStringFonts[text] = CachedFont(listID, System.currentTimeMillis())
-            glEndList()
-        }
-
-        glPopMatrix()
     }
 
     /**
@@ -278,6 +294,7 @@ class AWTFontRenderer(
                 myWidth += (glyph.width - 8)
                 continue
             }
+            if (vanillaGlyphsUnavailable) continue
             val w = mc.fontRendererObj.getCharWidth(char)
             fallbackWidth += ((w + 8) * fallbackScale).coerceAtLeast(0f)
         }
@@ -311,12 +328,13 @@ class AWTFontRenderer(
      */
     private fun getOrCreateDynamicGlyph(c: Char): DynamicGlyph? {
         if (dynamicGlyphs.containsKey(c)) return dynamicGlyphs[c]
-        if (dynamicGlyphs.size >= MAX_DYNAMIC_GLYPHS || !font.canDisplay(c)) {
+        val source = glyphSource(c)
+        if (dynamicGlyphs.size >= MAX_DYNAMIC_GLYPHS || source == null) {
             dynamicGlyphs[c] = null
             return null
         }
         val glyph = try {
-            val img = drawCharToImage(c)
+            val img = drawCharToImage(c, source)
             if (img.width <= 0 || img.height <= 0) null
             else allocateDynamicGlyph(img)
         } catch (e: Throwable) {
@@ -324,6 +342,14 @@ class AWTFontRenderer(
         }
         dynamicGlyphs[c] = glyph
         return glyph
+    }
+
+    private val fallbackFont: Font by lazy { Font(Font.DIALOG, Font.PLAIN, 1).deriveFont(font.style, font.size2D) }
+
+    private fun glyphSource(c: Char): Font? = when {
+        font.canDisplay(c) -> font
+        fallbackFont.canDisplay(c) -> fallbackFont
+        else -> null
     }
 
     /**
@@ -406,6 +432,7 @@ class AWTFontRenderer(
         }
         (pixels as Buffer).flip()
         bindTexture(texture)
+        val previousAlignment = glGetInteger(GL_UNPACK_ALIGNMENT)
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
         glTexSubImage2D(
             GL_TEXTURE_2D,
@@ -418,6 +445,7 @@ class AWTFontRenderer(
             GL_UNSIGNED_BYTE,
             pixels,
         )
+        glPixelStorei(GL_UNPACK_ALIGNMENT, previousAlignment)
     }
 
     private fun drawChar(loc: CharLocation, x: Float, y: Float) {
@@ -505,7 +533,7 @@ class AWTFontRenderer(
     /**
      * Draws a single char [c] into a small [BufferedImage].
      */
-    private fun drawCharToImage(c: Char): BufferedImage {
+    private fun drawCharToImage(c: Char, source: Font = font): BufferedImage {
         // measure to get width/height
         val measureImg = BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB)
         val measureG = measureImg.createGraphics()
@@ -513,7 +541,9 @@ class AWTFontRenderer(
         measureG.font = font
 
         val fm = measureG.fontMetrics
-        var w = fm.charWidth(c) + 8
+        val glyphMetrics = if (source === font) fm else measureG.getFontMetrics(source)
+        measureG.dispose()
+        var w = glyphMetrics.charWidth(c) + 8
         if (w <= 0) w = 7
         var h = fm.height + 3
         if (h <= 0) h = font.size
@@ -522,9 +552,10 @@ class AWTFontRenderer(
         val charImg = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
         val g2d = charImg.createGraphics()
         g2d.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
-        g2d.font = font
+        g2d.font = source
         g2d.color = Color.WHITE
         g2d.drawString(c.toString(), 3, 1 + fm.ascent)
+        g2d.dispose()
         return charImg
     }
 
