@@ -69,6 +69,7 @@ class GuiServerSelect(private val prevGui: GuiScreen) : AbstractScreen() {
     private lateinit var serverList: ServerList
     private val pingManagers = Collections.synchronizedList(ArrayList<PendingPing>())
     private var pingGeneration = 0
+    private var needsPing = true
 
     private var searchText = ""
     private var searchFocused = false
@@ -133,7 +134,6 @@ class GuiServerSelect(private val prevGui: GuiScreen) : AbstractScreen() {
 
     override fun initGui() {
         if (!::serverList.isInitialized) serverList = ServerList(mc)
-        serverList.loadServerList()
 
         buttonList.clear()
         +GuiButton(4, configButtonX().toInt(), (barY + (barH - configButtonH) / 2f).toInt(), configButtonW, configButtonH, "Client")
@@ -145,7 +145,10 @@ class GuiServerSelect(private val prevGui: GuiScreen) : AbstractScreen() {
         +GuiButton(2, margin.toInt() + (bw + 6) * 2, by, bw, btnH, "Refresh")
         +GuiButton(3, width - margin.toInt() - bw, by, bw, btnH, "Back")
 
-        refreshPings()
+        if (needsPing) {
+            needsPing = false
+            refreshPings()
+        }
     }
 
     override fun actionPerformed(button: GuiButton) {
@@ -994,6 +997,7 @@ class GuiServerSelect(private val prevGui: GuiScreen) : AbstractScreen() {
 
     override fun onGuiClosed() {
         clearPendingPings()
+        needsPing = true
         super.onGuiClosed()
     }
 
