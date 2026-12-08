@@ -15,14 +15,19 @@ package net.ccbluex.liquidbounce.utils.kotlin
  * @param V The type of mapped values
  * @param maxSize The maximum number of entries to keep in the cache
  */
-class LruCache<K, V>(private val maxSize: Int) : LinkedHashMap<K, V>(maxSize, 0.75f, true) {
+class LruCache<K, V>(
+    private val maxSize: Int,
+    private val onEvict: ((V) -> Unit)? = null,
+) : LinkedHashMap<K, V>(maxSize, 0.75f, true) {
 
     /**
      * Returns true if the eldest entry should be removed.
      * This method is invoked by put and putAll after inserting a new entry.
      */
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?): Boolean {
-        return size > maxSize
+        val evict = size > maxSize
+        if (evict && eldest != null) onEvict?.invoke(eldest.value)
+        return evict
     }
 
     /**
