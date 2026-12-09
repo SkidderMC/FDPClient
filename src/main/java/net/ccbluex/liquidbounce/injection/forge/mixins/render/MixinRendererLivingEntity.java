@@ -304,7 +304,7 @@ public abstract class MixinRendererLivingEntity extends MixinRender {
      * @reason Chams & truesight options
      */
     @Overwrite
-    protected <T extends EntityLivingBase> void renderModel(T entitylivingbaseIn, float p_77036_2_, float p_77036_3_, float p_77036_4_, float p_77036_5_, float p_77036_6_, float scaleFactor) {
+    public <T extends EntityLivingBase> void renderModel(T entitylivingbaseIn, float p_77036_2_, float p_77036_3_, float p_77036_4_, float p_77036_5_, float p_77036_6_, float scaleFactor) {
         boolean visible = !entitylivingbaseIn.isInvisible();
         final TrueSight trueSight = TrueSight.INSTANCE;
         final Chams chams = Chams.INSTANCE;

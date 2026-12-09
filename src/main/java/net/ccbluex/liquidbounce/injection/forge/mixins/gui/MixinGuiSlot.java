@@ -218,7 +218,7 @@ public abstract class MixinGuiSlot implements IMixinGuiSlot {
      * @reason Move the scrollbar to the right edge
      */
     @Overwrite
-    protected int getScrollBarX() {
+    public int getScrollBarX() {
         return width - 5;
     }
 
