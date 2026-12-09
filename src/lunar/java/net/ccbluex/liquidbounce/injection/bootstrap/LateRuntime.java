@@ -127,8 +127,15 @@ public final class LateRuntime {
     }
 
     private static MethodHandles.Lookup privateLookup(Class<?> target, MethodHandles.Lookup caller) throws Exception {
-        return (MethodHandles.Lookup) MethodHandles.class
-            .getMethod("privateLookupIn", Class.class, MethodHandles.Lookup.class).invoke(null, target, caller);
+        try {
+            return (MethodHandles.Lookup) MethodHandles.class
+                .getMethod("privateLookupIn", Class.class, MethodHandles.Lookup.class).invoke(null, target, caller);
+        } catch (NoSuchMethodException java8) {
+            // Forge 1.8.9 runs on Java 8. Lunar stays on privateLookupIn, which Java 17 provides.
+            Field impl = MethodHandles.Lookup.class.getDeclaredField("IMPL_LOOKUP");
+            impl.setAccessible(true);
+            return ((MethodHandles.Lookup) impl.get(null)).in(target);
+        }
     }
 
     /** Links primitive/reference accesses once; render and movement hooks do not reflect per call. */

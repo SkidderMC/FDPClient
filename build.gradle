@@ -133,8 +133,10 @@ sourceSets.test.runtimeClasspath += sourceSets.lunar.output
 tasks.register("generateLunarMixins") {
     def source = file("src/main/resources/fdpclient.forge.mixins.json")
     def output = file("${buildDir}/generated/lunar/fdpclient.lunar.mixins.json")
+    def forgeLate = file("${buildDir}/generated/lunar/fdpclient.forge.late.mixins.json")
     inputs.file(source)
     outputs.file(output)
+    outputs.file(forgeLate)
     doLast {
         def config = new groovy.json.JsonSlurper().parse(source)
         config.minVersion = "0.8"
@@ -144,6 +146,12 @@ tasks.register("generateLunarMixins") {
         config.injectors = [defaultRequire: 0]
         output.parentFile.mkdirs()
         output.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(config))
+        def late = new groovy.json.JsonSlurper().parse(source)
+        late.minVersion = "0.8"
+        late.required = false
+        late.injectors = [defaultRequire: 0]
+        late.client.removeAll { it == "client.MixinMcefExampleMod" }
+        forgeLate.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(late))
     }
 }
 

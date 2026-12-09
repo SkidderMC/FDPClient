@@ -34,7 +34,8 @@ public final class EngineBootstrap {
         phase.setAccessible(true);
         phase.invoke(null, MixinEnvironment.Phase.DEFAULT);
         MixinEnvironment.getCurrentEnvironment().setSide(MixinEnvironment.Side.CLIENT);
-        Mixins.addConfiguration("fdpclient.lunar.mixins.json", (IMixinConfigSource) null);
+        Mixins.addConfiguration(Boolean.getBoolean("fdpclient.forge.late")
+            ? "fdpclient.forge.late.mixins.json" : "fdpclient.lunar.mixins.json", (IMixinConfigSource) null);
         Class<?> type = Class.forName("org.spongepowered.asm.mixin.transformer.MixinTransformer");
         Constructor<?> constructor = type.getDeclaredConstructor();
         constructor.setAccessible(true);

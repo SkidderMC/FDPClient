@@ -73,7 +73,12 @@ public final class RuntimeMixinService implements IMixinService, IClassProvider,
             String binary = name.substring(0, name.length() - 6).replace('/', '.');
             if (live != null) {
                 byte[] bytes = live.get(binary);
-                if (bytes == null && binary.startsWith("net.minecraft.") && !binary.startsWith("net.minecraft.launchwrapper.")) {
+                if (bytes == null && Boolean.getBoolean("fdpclient.forge.late")) {
+                    bytes = forgeTransformed(binary);
+                    if (bytes != null) live.put(binary, bytes);
+                }
+                if (bytes == null && binary.startsWith("net.minecraft.") && !binary.startsWith("net.minecraft.launchwrapper.")
+                    && !Boolean.getBoolean("fdpclient.forge.late")) {
                     // Other baker workers can finish while Main is held by this transformer.
                     long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(30);
                     do {
@@ -126,5 +131,27 @@ public final class RuntimeMixinService implements IMixinService, IClassProvider,
         reader.accept(node, flags);
         AccessRules.apply(node);
         return node;
+    }
+
+    /** Forge 1.8.9 has no Lunar bake cache. Rebuild SRG bytes through LaunchWrapper without defining the class. */
+    private static byte[] forgeTransformed(String binary) {
+        ClassLoader loader = game();
+        if (loader == null) return null;
+        try {
+            java.lang.reflect.Method untransform = loader.getClass().getDeclaredMethod("untransformName", String.class);
+            java.lang.reflect.Method transform = loader.getClass().getDeclaredMethod("transformName", String.class);
+            java.lang.reflect.Method run = loader.getClass().getDeclaredMethod("runTransformers", String.class, String.class, byte[].class);
+            java.lang.reflect.Method raw = loader.getClass().getMethod("getClassBytes", String.class);
+            untransform.setAccessible(true);
+            transform.setAccessible(true);
+            run.setAccessible(true);
+            String notch = (String) untransform.invoke(loader, binary);
+            byte[] original = (byte[]) raw.invoke(loader, notch);
+            if (original == null) return null;
+            String renamed = (String) transform.invoke(loader, notch);
+            return (byte[]) run.invoke(loader, notch, renamed, original);
+        } catch (ReflectiveOperationException unsupported) {
+            return null;
+        }
     }
 }

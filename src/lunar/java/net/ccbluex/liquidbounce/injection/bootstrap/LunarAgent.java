@@ -58,7 +58,11 @@ public final class LunarAgent implements ClassFileTransformer {
                     !loaded.isArray() && name.indexOf('/') < 0) loadedGame = loaded.getClassLoader();
                 if (name.equals("net.minecraft.client.Minecraft")) loadedGame = loaded.getClassLoader();
             }
-            if (!lunar) throw new IllegalStateException("The native FDP loader supports Lunar Client 1.8.9 only.");
+            if (!lunar) {
+                // Same Inject JAR. Lunar keeps the branch below; Forge and other SRG 1.8.9 clients enter here.
+                ForgeAgent.agentmain(argument, instrumentation);
+                return;
+            }
             if (loadedGame == null) install(argument, instrumentation);
             else installLate(argument, instrumentation, loadedGame);
         } catch (Throwable failure) {
