@@ -147,7 +147,8 @@ object TimerRange : Module("TimerRange", Category.COMBAT, Category.SubCategory.C
     private val v2LagTicks by int("LagTicks", 1, 0..10) { timerBoostMode == "V2" && !v2DynamicLagTicks }
     private val v2TimerTicks by int("TimerTicks", 5, 1..10) { timerBoostMode == "V2" }
     private val v2MaxTargetHurtTime by int("MaxTargetHurttime", 3, 0..10) { timerBoostMode == "V2" }
-    private val v2Delay by int("Delay", 500, 0..4000, suffix = "ms") { timerBoostMode == "V2" }
+    private val v2DelayValue = int("Delay", 500, 0..4000, suffix = "ms") { timerBoostMode == "V2" }
+    private val v2Delay by v2DelayValue
     private val v2Correct by boolean("Correct", false) { timerBoostMode == "V2" }
     private val v2Dynamic by boolean("Dynamic", true) { timerBoostMode == "V2" }
     private val v2OnlyOnGround by boolean("OnlyOnGround", false) { timerBoostMode == "V2" }
@@ -213,9 +214,12 @@ object TimerRange : Module("TimerRange", Category.COMBAT, Category.SubCategory.C
         moveValues(renderGroup, "Mark", "Outline")
 
         moveValues(v2Group,
-            "DynamicLagTicks", "LagTickDiff", "LagTicks", "TimerTicks", "MaxTargetHurttime", "Delay",
+            "DynamicLagTicks", "LagTickDiff", "LagTicks", "TimerTicks", "MaxTargetHurttime",
             "Correct", "Dynamic", "OnlyOnGround", "NotInLiquid", "FixMode", "Extreme",
             "OnlyWhileKillAura", "PreAimRange", "Debug")
+        // "Delay" is ambiguous at module root: the point tracker also exposes a group with that name.
+        // Move only the V2 leaf, otherwise V2 ends up with two siblings called "Delay".
+        v2Group.addValue(v2DelayValue)
         moveValues(v3Group,
             "BlinkTicks", "TimerTicksV3", "MaxTargetHurttimeV3", "CorrectV3", "DynamicV3", "DebugV3")
 
