@@ -26,6 +26,7 @@ import net.minecraftforge.fml.relauncher.Side
 import net.minecraftforge.fml.relauncher.SideOnly
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 
 private val FILE_CONFIGS = ArrayList<FileConfig>()
 
@@ -58,6 +59,20 @@ object FileManager : MinecraftInstance, Iterable<FileConfig> by FILE_CONFIGS {
         private set
 
     var backedup = false
+        private set
+
+    /**
+     * Configs that were read successfully (or created because they did not exist) this session.
+     * An existing file that is absent here was never loaded, so saving it would replace unknown
+     * contents with in-memory defaults. See FDPClient#1676.
+     */
+    private val loadedConfigs = ConcurrentHashMap.newKeySet<FileConfig>()
+
+    /**
+     * True once startup reached the config directory. A startup that fails before this point has
+     * only defaults in memory, so shutdown must not persist them.
+     */
+    var startupConfigLoadCompleted = false
         private set
 
     val PRETTY_GSON: Gson = GsonProfiles.localFile
@@ -151,6 +166,7 @@ object FileManager : MinecraftInstance, Iterable<FileConfig> by FILE_CONFIGS {
                 LOGGER.error("[FileManager] Failed to load config file of ${it.file.name}.", e)
             }
         }
+        startupConfigLoadCompleted = true
     }
 
     /**
@@ -172,13 +188,19 @@ object FileManager : MinecraftInstance, Iterable<FileConfig> by FILE_CONFIGS {
             LOGGER.info("[FileManager] Skipped loading config: ${config.file.name}.")
             config.loadDefault()
             saveConfig(config, false)
+            loadedConfigs.add(config)
             return
         }
         try {
             config.loadConfig()
+            loadedConfigs.add(config)
             LOGGER.info("[FileManager] Loaded config: ${config.file.name}.")
         } catch (t: Throwable) {
-            LOGGER.error("[FileManager] Failed to load config file: ${config.file.name}.", t)
+            LOGGER.error(
+                "[FileManager] Failed to load config file: ${config.file.name}. " +
+                    "It will not be overwritten with defaults this session.",
+                t
+            )
         }
     }
 
@@ -186,6 +208,11 @@ object FileManager : MinecraftInstance, Iterable<FileConfig> by FILE_CONFIGS {
      * Save all configs in file manager
      */
     fun saveAllConfigs() {
+        if (!startupConfigLoadCompleted) {
+            LOGGER.warn("[FileManager] Skipping config save: startup did not reach config loading.")
+            return
+        }
+
         FILE_CONFIGS.forEach {
             try {
                 saveConfig(it)
@@ -215,6 +242,16 @@ object FileManager : MinecraftInstance, Iterable<FileConfig> by FILE_CONFIGS {
     fun saveConfig(config: FileConfig, ignoreStarting: Boolean = true) {
         if (ignoreStarting && isStarting) return
 
+        // Never replace a file whose contents were never read into memory: a startup failure or a
+        // parse error would otherwise overwrite the user's config with defaults. See FDPClient#1676.
+        if (config.hasConfig() && config !in loadedConfigs) {
+            LOGGER.warn(
+                "[FileManager] Skipping save of ${config.file.name}: " +
+                    "it was not loaded successfully this session."
+            )
+            return
+        }
+
         try {
             if (!config.hasConfig()) config.createConfig()
             config.saveConfig()
@@ -226,6 +263,11 @@ object FileManager : MinecraftInstance, Iterable<FileConfig> by FILE_CONFIGS {
 
     fun saveActiveConfig(ignoreStarting: Boolean = true) {
         if (ignoreStarting && isStarting) return
+
+        if (!startupConfigLoadCompleted) {
+            LOGGER.warn("[FileManager] Skipping active config save: startup did not reach config loading.")
+            return
+        }
 
         val configFile = SettingsFiles.clientConfigFile(nowConfig)
         val jsonObject = JsonObject()
