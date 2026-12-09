@@ -28,11 +28,12 @@ import net.minecraft.util.MovingObjectPosition
 import net.minecraft.network.play.client.C03PacketPlayer
 import kotlin.random.Random
 import net.minecraft.network.play.client.C03PacketPlayer.C04PacketPlayerPosition
+import net.minecraft.network.play.client.C03PacketPlayer.C06PacketPlayerPosLook
 import net.minecraft.network.play.client.C0BPacketEntityAction
 
 private val CRITICAL_MODES = arrayOf(
     "Packet", "NCPPacket", "BlocksMC", "BlocksMC2", "NoGround", "Hop", "MiniJump", "TPHop",
-    "Jump", "LowJump", "CustomMotion", "Visual", "IntaveLowHop", "Lag", "PacketEdit"
+    "Jump", "LowJump", "CustomMotion", "Visual", "IntaveLowHop", "Lag", "PacketEdit", "CustomPacket"
 )
 
 object Criticals : Module("Criticals", Category.COMBAT, Category.SubCategory.COMBAT_LEGIT) {
@@ -68,6 +69,15 @@ object Criticals : Module("Criticals", Category.COMBAT, Category.SubCategory.COM
         .describe("Minimum Y offset for PacketEdit spoof packets.")
     private val packetEditYMax by float("PacketEdit-YMax", 0.00002f, 0f..1f) { mode == "PacketEdit" }
         .describe("Maximum Y offset for PacketEdit spoof packets.")
+    private val customPacketInterval by int("CustomPacket-Interval", 3, 0..10) { mode == "CustomPacket" }
+        .describe("Attacks to skip between CustomPacket criticals.")
+    private val customPacketC06 by boolean("CustomPacket-C06", false) { mode == "CustomPacket" }
+        .describe("Send look packets instead of position packets.")
+    private val customPacketY1 by float("CustomPacket-Y1", 0.0625f, 0f..1f) { mode == "CustomPacket" }
+    private val customPacketY2 by float("CustomPacket-Y2", 0.001f, 0f..1f) { mode == "CustomPacket" }
+    private val customPacketY3 by float("CustomPacket-Y3", 0.001f, 0f..1f) { mode == "CustomPacket" }
+    private val customPacketY4 by float("CustomPacket-Y4", 0.001f, 0f..1f) { mode == "CustomPacket" }
+    private var customPacketAttacks = -1
 
     val msTimer = MSTimer()
     private val lagTimer = MSTimer()
@@ -149,6 +159,23 @@ object Criticals : Module("Criticals", Category.COMBAT, Category.SubCategory.COM
             val (x, y, z) = thePlayer
 
             when (mode.lowercase()) {
+                "custompacket" -> {
+                    customPacketAttacks++
+                    if (customPacketAttacks >= customPacketInterval) {
+                        customPacketAttacks = -1
+                        listOf(customPacketY1, customPacketY2, customPacketY3, customPacketY4).forEach { offset ->
+                            if (customPacketC06) {
+                                sendPackets(
+                                    C06PacketPlayerPosLook(x, y + offset, z, thePlayer.rotationYaw, thePlayer.rotationPitch, false)
+                                )
+                            } else {
+                                sendPackets(C04PacketPlayerPosition(x, y + offset, z, false))
+                            }
+                        }
+                        thePlayer.onCriticalHit(entity)
+                    }
+                }
+
                 "packet" -> {
                     sendPackets(
                         C04PacketPlayerPosition(x, y + 0.0625, z, true),

@@ -73,7 +73,8 @@ private val VELOCITY_MODES = arrayOf(
     "AAC5.2.0", "AAC5.2.0Combat", "Cancel", "Minemen", "Phase", "SideStrafe", "Polar", "Sentinel",
     "Watchdog",
     "Grim117", "Intave13", "IntavePolarFlag", "PolarBlock", "Karhu", "Fence", "Ladder",
-    "BoundingBox", "Push", "PushGround", "Water", "SafeWalk"
+    "BoundingBox", "Push", "PushGround", "Water", "SafeWalk",
+    "Basic", "HypixelTest", "OldMinemen"
 )
 
 /**
@@ -113,6 +114,26 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         .describe("Horizontal knockback multiplier.")
     private val vertical by float("Vertical", 0F, -1F..1F) { mode in arrayOf("Simple", "Legit", "Tick") }
         .describe("Vertical knockback multiplier.")
+    private val basicXzAir by float("BasicXZAir", 0f, -100f..100f) { mode == "Basic" }
+        .describe("Air horizontal knockback percent for Basic.")
+    private val basicYAir by float("BasicYAir", 0f, -100f..100f) { mode == "Basic" }
+        .describe("Air vertical knockback percent for Basic.")
+    private val basicCancelAir by boolean("BasicCancelAir", true) { mode == "Basic" }
+        .describe("Zero an air axis when its Basic percent is 0.")
+    private val basicXzGround by float("BasicXZGround", 0f, -100f..100f) { mode == "Basic" }
+        .describe("Ground horizontal knockback percent for Basic.")
+    private val basicYGround by float("BasicYGround", 0f, -100f..100f) { mode == "Basic" }
+        .describe("Ground vertical knockback percent for Basic.")
+    private val basicCancelGround by boolean("BasicCancelGround", true) { mode == "Basic" }
+        .describe("Zero a ground axis when its Basic percent is 0.")
+    private val basicExplosion by boolean("BasicExplosion", true) { mode == "Basic" }
+        .describe("Also scale explosion knockback in Basic.")
+    private val basicIntervals by boolean("BasicIntervals", false) { mode == "Basic" }
+        .describe("Only modify every Nth Basic knockback packet.")
+    private val basicIntervalVelocity by int("BasicIntervalVelocity", 1, 1..10) { mode == "Basic" && basicIntervals }
+        .describe("Velocity packet interval for Basic.")
+    private val basicIntervalExplosion by int("BasicIntervalExplosion", 1, 1..10) { mode == "Basic" && basicIntervals && basicExplosion }
+        .describe("Explosion packet interval for Basic.")
     private val onlyGround by boolean("OnlyGround", false)
         .describe("Only modify knockback while on the ground.")
     private val onlyCombat by boolean("OnlyCombat", false)
@@ -563,6 +584,9 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
 
     private var grim117LastSetbackTick = 0
     private var grim117CancelStage = 0
+    private var oldMinemenHurtCounter = 0
+    private var basicVelocityCount = 0
+    private var basicExplosionCount = 0
     private var karhuStrafeCounter = 0
     private var fenceLastGroundY = 0.0
     private val virtualFencePositions = ArrayList<BlockPos>()
@@ -696,6 +720,14 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
 
     val onUpdate = handler<UpdateEvent> {
         val thePlayer = mc.thePlayer ?: return@handler
+        if (mode == "OldMinemen") {
+            if (thePlayer.hurtTime == 9 && oldMinemenHurtCounter++ % 4 == 0) {
+                net.ccbluex.liquidbounce.utils.movement.MovementUtils.strafe(0.2f)
+            }
+            if (thePlayer.hurtTime == 5) {
+                net.ccbluex.liquidbounce.utils.movement.MovementUtils.strafe(0.1f)
+            }
+        }
         if (++profileRefreshTicks >= 20) {
             profileRefreshTicks = 0
             refreshModeChoices()
@@ -1512,6 +1544,16 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
 
                 "Water" -> if (packet is S12PacketEntityVelocity && packet.entityID == thePlayer.entityId) {
                     applyWaterVelocity(packet, thePlayer)
+                }
+
+                "Basic" -> applyBasicVelocity(packet, thePlayer)
+
+                "HypixelTest" -> if (packet is S12PacketEntityVelocity && packet.entityID == thePlayer.entityId) {
+                    event.cancelEvent()
+                    val vertical = packet.motionY / 8000.0
+                    if (thePlayer.onGround && vertical in 0.2..0.42) {
+                        thePlayer.motionY = vertical
+                    }
                 }
             }
         }
@@ -3126,6 +3168,45 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
 
     private fun hasSolidBlockBelow(x: Double, y: Double, z: Double): Boolean {
         return BlockUtils.isBlockBBValid(BlockPos(x, y, z), supportPartialBlocks = true)
+    }
+
+    private fun applyBasicVelocity(packet: net.minecraft.network.Packet<*>, player: net.minecraft.client.entity.EntityPlayerSP) {
+        when (packet) {
+            is S12PacketEntityVelocity -> scaleBasicKnockback(packet, player)
+            is S27PacketExplosion -> scaleBasicExplosion(packet, player)
+        }
+    }
+
+    private fun basicPercents(player: net.minecraft.client.entity.EntityPlayerSP): Triple<Float, Float, Boolean> {
+        return if (player.onGround) {
+            Triple(basicXzGround, basicYGround, basicCancelGround)
+        } else {
+            Triple(basicXzAir, basicYAir, basicCancelAir)
+        }
+    }
+
+    private fun scaleBasicKnockback(packet: S12PacketEntityVelocity, player: net.minecraft.client.entity.EntityPlayerSP) {
+        if (packet.entityID != player.entityId) return
+        basicVelocityCount++
+        if (basicIntervals && basicVelocityCount % basicIntervalVelocity != 0) return
+        val (xz, y, cancel) = basicPercents(player)
+        packet.motionX = scaleBasicAxis(packet.motionX, xz, cancel)
+        packet.motionZ = scaleBasicAxis(packet.motionZ, xz, cancel)
+        packet.motionY = scaleBasicAxis(packet.motionY, y, cancel)
+    }
+
+    private fun scaleBasicAxis(motion: Int, percent: Float, cancel: Boolean): Int {
+        return if (cancel && percent == 0f) 0 else (motion * percent / 100f).toInt()
+    }
+
+    private fun scaleBasicExplosion(packet: S27PacketExplosion, player: net.minecraft.client.entity.EntityPlayerSP) {
+        if (!basicExplosion) return
+        basicExplosionCount++
+        if (basicIntervals && basicExplosionCount % basicIntervalExplosion != 0) return
+        val (xz, y, _) = basicPercents(player)
+        packet.field_149152_f *= xz / 100f
+        packet.field_149159_h *= xz / 100f
+        packet.field_149153_g *= y / 100f
     }
 
     private fun applyWaterVelocity(packet: S12PacketEntityVelocity, player: net.minecraft.client.entity.EntityPlayerSP) {

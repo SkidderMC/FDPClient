@@ -90,6 +90,13 @@ object Speed : Module("Speed", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
         VerusLowHopNew,
         VerusLowHopAlt,
         VerusGroundSpeed,
+        LegitHop,
+        OldMatrix,
+        OldMinemora,
+        OldMineplex,
+        TeleportHop,
+        VBhop,
+        VOnGround,
         LatestVerusHop,
         VerusSpeeds,
 
@@ -353,6 +360,10 @@ object Speed : Module("Speed", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
     val verusSpeed by choices("Verus-Mode", arrayOf("OldHop", "Float", "Ground", "YPort", "YPort2"), "OldHop")  { mode.get() == "VerusSpeeds" }
     val verusGroundDamageBoost by boolean("VerusGroundSpeed-DamageBoost", true) { mode.get() == "VerusGroundSpeed" }
         .describe("Boost VerusGroundSpeed while hurt.")
+    val vSpeed by float("VSpeed", 1f, 0.1f..5f) { mode.get() == "VBhop" || mode.get() == "VOnGround" }
+        .describe("Speed multiplier for VBhop and VOnGround.")
+    val vBhopHeight by float("VBhopHeight", 1f, 0.1f..2f) { mode.get() == "VBhop" }
+        .describe("Jump height multiplier for VBhop.")
     val verusGroundBoostSpeed by float("VerusGroundSpeed-BoostSpeed", 0.5f, 0.1f..2f) {
         mode.get() == "VerusGroundSpeed" && verusGroundDamageBoost
     }.describe("Hurt-time strafe speed for VerusGroundSpeed.")
@@ -590,7 +601,8 @@ object Speed : Module("Speed", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
             "LatestVerusHop-JumpMovementFactorWithPotion", "LatestVerusHop-JumpMovementFactorWithoutPotion",
             "LatestVerusHop-FrictionWithPotion", "LatestVerusHop-FrictionWithoutPotion",
             "LatestVerusHop-SpeedWithPotion", "LatestVerusHop-SpeedWithoutPotion", "LatestVerusHop-DamageBoost",
-            "LatestVerusHop-BoostSpeed", "VerusGroundSpeed-DamageBoost", "VerusGroundSpeed-BoostSpeed")
+            "LatestVerusHop-BoostSpeed", "VerusGroundSpeed-DamageBoost", "VerusGroundSpeed-BoostSpeed",
+            "VSpeed", "VBhopHeight")
 
         moveValues(vulcanGroup,
             "Vulcan-Mode", "Boost-Delay", "Ground-Boost")

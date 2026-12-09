@@ -20,6 +20,8 @@ import net.ccbluex.liquidbounce.features.module.modules.movement.longjumpmodes.n
 import net.ccbluex.liquidbounce.features.module.modules.movement.longjumpmodes.ncp.NCP
 import net.ccbluex.liquidbounce.features.module.modules.movement.longjumpmodes.ncp.OldNCPDamage
 import net.ccbluex.liquidbounce.features.module.modules.movement.longjumpmodes.other.Boost
+import net.ccbluex.liquidbounce.features.module.modules.movement.longjumpmodes.other.OldCubeCraft
+import net.ccbluex.liquidbounce.features.module.modules.movement.longjumpmodes.other.OldZoneCraft
 import net.ccbluex.liquidbounce.features.module.modules.movement.longjumpmodes.other.Buzz
 import net.ccbluex.liquidbounce.features.module.modules.movement.longjumpmodes.other.Hycraft
 import net.ccbluex.liquidbounce.features.module.modules.movement.longjumpmodes.intave.IntaveBoat
@@ -48,7 +50,7 @@ object LongJump : Module("LongJump", Category.MOVEMENT, Category.SubCategory.MOV
         MatrixFlag, OldMatrixHurt,
 
         // Other
-        Boost, Redesky, Hycraft, Buzz, VerusDamage, Minemen,
+        Boost, Redesky, Hycraft, Buzz, VerusDamage, Minemen, OldCubeCraft, OldZoneCraft,
 
         // Intave
         IntaveBoat,
@@ -238,6 +240,10 @@ object LongJump : Module("LongJump", Category.MOVEMENT, Category.SubCategory.MOV
 
     val onMove = handler<MoveEvent> { event ->
         modeModule.onMove(event)
+    }
+
+    val onMovementInput = handler<MovementInputEvent> { event ->
+        if (mode == "OldZoneCraft") OldZoneCraft.onMovementInput(event)
     }
 
     val onMotion = handler<MotionEvent> { event ->

@@ -16,6 +16,7 @@ import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.aac.
 import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.aac.LAAC
 import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.grim.OldGrim
 import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.intave.Intave1473
+import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.intave.Intave1473b2
 import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.intave.Intave1477
 import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.intave.Intave2
 import net.ccbluex.liquidbounce.features.module.modules.movement.nowebmodes.intave.Intave3
@@ -46,6 +47,7 @@ object NoWeb : Module("NoWeb", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
         Intave2,
         Intave3,
         Intave1473,
+        Intave1473b2,
         Intave1477,
 
         // Polar
@@ -75,6 +77,8 @@ object NoWeb : Module("NoWeb", Category.MOVEMENT, Category.SubCategory.MOVEMENT_
 
     val intave1473StopOnHit by boolean("Intave1473-StopOnHit", false) { mode == "Intave1473" }
         .describe("Stop boosting in Intave1473 while taking damage.")
+    val intave1473b2StopOnHit by boolean("Intave1473b2-StopOnHit", false) { mode == "Intave1473b2" }
+        .describe("Stop boosting in Intave1473b2 while taking damage.")
     val intave1477StopOnHit by boolean("Intave1477-StopOnHit", false) { mode == "Intave1477" }
         .describe("Stop boosting in Intave1477 while taking damage.")
     val intave3FullSpeed by boolean("Intave3-FullSpeed", true) { mode == "Intave3" }

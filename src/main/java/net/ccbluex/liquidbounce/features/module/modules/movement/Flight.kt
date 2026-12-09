@@ -106,7 +106,8 @@ object Flight : Module("Flight", Category.MOVEMENT, Category.SubCategory.MOVEMEN
 
         // Other
         Jetpack, KeepAlive, Collide, Jump, Flag, Fireball, Clip, FakeGround, FunCraft, TeleportRewinside,
-        UniversoCraft, BedwarsPractice, BoatTeleport, AirPlace
+        UniversoCraft, BedwarsPractice, BoatTeleport, AirPlace,
+        Minemora1, Minemora2, OldGomme, VClipGlide
     )
 
     /**
@@ -280,6 +281,10 @@ object Flight : Module("Flight", Category.MOVEMENT, Category.SubCategory.MOVEMEN
         .describe("Only start OldVerus self-damage while on ground.")
     val verus3CollisionHeight by float("Verus3CollisionHeight", 1f, 0.1f..2f) { mode == "Verus3" }
         .describe("Height of the spoofed collision floor used by Verus3.")
+    val oldGommeBoost by float("OldGommeBoost", 2f, 0.1f..9f) { mode == "OldGomme" }
+        .describe("Horizontal speed after OldGomme receives a riding setback.")
+    val oldGommeHeight by float("OldGommeHeight", 0.42f, -1f..2f) { mode == "OldGomme" }
+        .describe("Vertical motion after OldGomme receives a riding setback.")
 
     // BlocksMC
     val stable by boolean("Stable", false) { mode == "BlocksMC" || mode == "BlocksMC2" }
@@ -367,7 +372,8 @@ object Flight : Module("Flight", Category.MOVEMENT, Category.SubCategory.MOVEMEN
         moveValues(verusGroup,
             "Damage", "TimerSlow", "BoostTicks", "BoostMotion", "YBoost",
             "VerusDamageSpeed", "VerusDamageBoostMode", "VerusDamageBoost3-ReDamage",
-            "VerusCombinedSpeed", "OldVerusSpeed", "OldVerusOnlyOnGround", "Verus3CollisionHeight")
+            "VerusCombinedSpeed", "OldVerusSpeed", "OldVerusOnlyOnGround", "Verus3CollisionHeight",
+            "OldGommeBoost", "OldGommeHeight")
 
         moveValues(blocksMcGroup,
             "Stable", "TimerSlowed", "BoostSpeed", "ExtraSpeed", "StopOnLanding",
