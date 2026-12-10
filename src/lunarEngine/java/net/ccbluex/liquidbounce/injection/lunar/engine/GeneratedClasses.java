@@ -63,6 +63,11 @@ final class GeneratedClasses {
     @SuppressWarnings("unchecked")
     private static ConcurrentMap<String, byte[]> cache() throws ReflectiveOperationException {
         if (classCache != null) return classCache;
+        if (Boolean.getBoolean("fdpclient.forge.late")) {
+            // Forge uses LaunchClassLoader URLs; Lunar Genesis exposes a generated-class cache API.
+            classCache = new ConcurrentHashMap<String, byte[]>();
+            return classCache;
+        }
         ClassLoader game = (ClassLoader) System.getProperties().get("fdpclient.lunar.gameLoader");
         Method found = null;
         for (Method method : game.getClass().getMethods()) {
