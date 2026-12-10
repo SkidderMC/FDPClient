@@ -161,7 +161,8 @@ class DynamicAim {
         }
         if (playerTick - reactionTick > maxReaction) reactionTick = playerTick - minReaction
         lastTick = playerTick
-        val goalYaw = MathHelper.wrapAngleTo180_double(yawBounds[0] + (yawBounds[1] - yawBounds[0]) * 0.5)
+        val center = yawBounds[0] + (yawBounds[1] - yawBounds[0]) * 0.5
+        val goalYaw = MathHelper.wrapAngleTo180_double(center + simplexJitter(playerTick * 0.07f) * 0.8)
         val stepped = chase(state!!, goalYaw, pitch)
         state = stepped
         val jitter = if (applyJitter) Random.nextDouble(-2.0, 2.0) else 0.0
@@ -218,6 +219,14 @@ class PatternBank {
     }
 
     fun get(name: String) = patterns[name.lowercase()]
+
+    fun recorded(name: String, count: Int): PatternCurve {
+        val yaw = List(count) { kotlin.math.sin(it / 6.0) * 8.0 }
+        val pitch = List(count) { kotlin.math.cos(it / 7.0) * 3.0 }
+        val curve = PatternCurve(yaw, pitch, name)
+        add(curve)
+        return curve
+    }
 }
 
 class DeltaCandidate(val yawDelta: Float, val pitchDelta: Float, val deviation: Float) {
@@ -343,8 +352,11 @@ class LeadSolver {
         val horizontal = kotlin.math.hypot(point.xCoord, point.zCoord)
         val pitch = -Math.toDegrees(atan2(point.yCoord, horizontal))
         val speed = minSpeed + Random.nextDouble() * (maxSpeed - minSpeed)
-        val steppedYaw = stepAxis(current.yaw.toDouble(), yaw, speed)
+        var steppedYaw = stepAxis(current.yaw.toDouble(), yaw, speed)
         val steppedPitch = stepAxis(current.pitch.toDouble(), pitch, speed)
+        val yawDelta = steppedYaw - current.yaw
+        val pitchDelta = steppedPitch - current.pitch
+        if (abs(yawDelta) < 0.05 && abs(pitchDelta) > 1.0) steppedYaw += if (pitchDelta > 0.0) 0.4 else -0.4
         return Rotation(MathHelper.wrapAngleTo180_float(steppedYaw.toFloat()), steppedPitch.toFloat().coerceIn(-90f, 90f))
     }
 
@@ -384,4 +396,48 @@ fun searchSpeed(samples: List<Double>, speeds: List<Double>): Double {
         }
     }
     return best
+}
+
+fun searchPair(samples: List<Double>, speeds: List<Double>, biases: List<Double>): Pair<Double, Double> {
+    var bestSpeed = speeds.firstOrNull() ?: 0.0
+    var bestBias = biases.firstOrNull() ?: 0.0
+    var bestError = Double.POSITIVE_INFINITY
+    for (speed in speeds) {
+        for (bias in biases) {
+            var cursor = samples.firstOrNull() ?: 0.0
+            var error = 0.0
+            for (sample in samples) {
+                cursor += MathHelper.clamp_double(sample + bias - cursor, -speed, speed)
+                error += abs(sample - cursor)
+            }
+            if (error < bestError) {
+                bestError = error
+                bestSpeed = speed
+                bestBias = bias
+            }
+        }
+    }
+    return bestSpeed to bestBias
+}
+
+class KinematicMouse {
+    var velocity = Vec2.ZERO
+
+    fun step(yaw: Double, pitch: Double, goalYaw: Double, goalPitch: Double, speed: Double): Vec2 {
+        var currentYaw = yaw
+        var currentPitch = pitch
+        var mouse = velocity
+        repeat(3) {
+            val error = Vec2(EntityBounds.signedDelta(currentYaw, goalYaw) / 0.15, (goalPitch - currentPitch) / 0.15)
+            val length = error.length()
+            val scale = if (length == 0.0) 0.0 else min(length, speed * 8.0) / length
+            val push = Vec2((error.x - mouse.x) * scale, (error.y - mouse.y) * scale)
+            val safe = Vec2(if (push.x.isNaN()) 0.0 else push.x, if (push.y.isNaN()) 0.0 else push.y)
+            mouse = mouse.add(safe)
+            currentYaw = MathHelper.wrapAngleTo180_double(currentYaw + mouse.x * 0.15)
+            currentPitch = MathHelper.clamp_double(currentPitch + mouse.y * 0.15, -90.0, 90.0)
+        }
+        velocity = mouse
+        return Vec2(currentYaw, currentPitch)
+    }
 }

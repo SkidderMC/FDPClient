@@ -7,6 +7,7 @@ package net.ccbluex.liquidbounce.utils.rotation.aim
 
 import net.ccbluex.liquidbounce.utils.rotation.Rotation
 import net.ccbluex.liquidbounce.utils.rotation.RotationSettings
+import net.ccbluex.liquidbounce.utils.rotation.curve.DeltaCandidate
 import net.ccbluex.liquidbounce.utils.rotation.curve.MouseSimulator
 import net.ccbluex.liquidbounce.utils.rotation.math.EntityBounds
 import net.ccbluex.liquidbounce.utils.rotation.math.IntervalSignal
@@ -22,6 +23,7 @@ object AimStack {
     private val mouse = MouseSimulator()
     private val clock = ForecastClock()
     private val picker = PointPicker(clock)
+    private val advanced = AdvancedTurn()
     private val aimSpeed = IntervalSignal(15.0, 20.0)
     private val initialSpeed = IntervalSignal(30.0, 40.0)
     private val largeSpeedSignal = IntervalSignal(30.0, 40.0)
@@ -62,6 +64,7 @@ object AimStack {
         mouse.velocity = Vec2.ZERO
         mouse.resyncStepThreshold = -1
         picker.reset(0.0, 0.0)
+        advanced.generate(0f, 0)
     }
 
     fun capture(): AimMemory {
@@ -92,6 +95,7 @@ object AimStack {
         memory.baseTick = clock.baseTick
         memory.lookaheadTicks = clock.lookaheadTicks
         memory.lookaheadEnd = clock.lookaheadEnd
+        memory.candidates = advanced.capture()
         return memory
     }
 
@@ -119,6 +123,7 @@ object AimStack {
         clock.baseTick = memory.baseTick
         clock.lookaheadTicks = memory.lookaheadTicks
         clock.lookaheadEnd = memory.lookaheadEnd
+        advanced.restore(memory.candidates)
     }
 
     fun turn(player: EntityLivingBase, target: EntityLivingBase, current: Rotation, goal: Rotation, settings: RotationSettings): Rotation {
@@ -152,6 +157,7 @@ object AimStack {
         picker.reset(yaw, pitch)
         mouse.velocity = Vec2.ZERO
         mouse.resyncStepThreshold = -1
+        advanced.generate(1.2f, 12)
         mouse.setAcceleration(initialSpeed.sample() * 20.0 * speedScale, false)
         applyBrakes()
         largeSpeed = largeSpeedSignal.sample() * 20.0 * speedScale
@@ -201,7 +207,8 @@ object AimStack {
         query.gap = clock.lead.minDistance(player, target, 4)
         query.yawSpeed = yawSpeed
         query.pitchSpeed = pitchSpeed
-        val picked = picker.select(query)
+        val selected = picker.select(query)
+        val picked = advanced.refine(selected.x, selected.y, player.getPositionEyes(1f), EntityBounds.currentBox(target, true))
         cached = picked
         lookaheadLeft = clock.lookaheadTicks
         mouse.clearCap()
@@ -317,4 +324,5 @@ class AimMemory {
     var baseTick = 0
     var lookaheadTicks = 0
     var lookaheadEnd = 0
+    var candidates: List<DeltaCandidate> = emptyList()
 }

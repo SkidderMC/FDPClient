@@ -59,6 +59,7 @@ class PointPicker(val clock: ForecastClock) {
     var fixedPitchSize = 20.0
     var fixedPitchOut = true
     var fixedPitchOutSize = 20.0
+    var surface: HitboxGrid? = null
     val yawOffset = VarianceSignal(0.0, 20.0).also { it.layers[0].strength = 0.0 }
     val pitchOffset = VarianceSignal(0.0, 20.0).also { it.layers[0].strength = 0.0 }
     val yawSilence = silentAxis()
@@ -155,6 +156,9 @@ private fun liveShot(picker: PointPicker, query: AimQuery): Shot {
     shot.vertical = false
     shot.expanded = YawSpan.range(eyes, box)
     shot.exact = YawSpan.range(eyes, EntityBounds.boxAt(query.target, targetPos, false))
+    picker.surface = surfaceBounds(eyes, box, shot.expanded, HitboxAngles.pitchRange(eyes, box))
+    shot.hittable = picker.surface?.tightYaw ?: shot.expanded
+    shot.clear = picker.surface?.wideYaw ?: shot.expanded
     shot.delayedPitch = picker.futurePitch.value as? Double ?: query.pitch
     shot.delayedBounds = picker.futureBounds.value as? DoubleArray ?: shot.exact
     shot.delayedNoob = picker.noobPitch.value as? Double ?: query.pitch
@@ -210,6 +214,8 @@ private fun pitchShot(picker: PointPicker, shot: Shot, query: AimQuery): Shot {
     shot.lastGoal = picker.lastPitch
     shot.silencedGoal = picker.plainPitch
     shot.vertical = true
+    shot.hittable = picker.surface?.tightPitch ?: shot.expanded
+    shot.clear = picker.surface?.widePitch ?: shot.expanded
     applyFixedPitch(picker, shot, query.gap)
     return shot
 }

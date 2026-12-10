@@ -5,16 +5,25 @@
  */
 package net.ccbluex.liquidbounce.utils.rotation
 
+import net.ccbluex.liquidbounce.utils.rotation.aim.boxDistance
 import net.ccbluex.liquidbounce.utils.rotation.aim.largestCell
+import net.ccbluex.liquidbounce.utils.rotation.aim.surfaceBounds
 import net.ccbluex.liquidbounce.utils.rotation.aim.weightedSamples
 import net.ccbluex.liquidbounce.utils.rotation.curve.BrakeLimits
+import net.ccbluex.liquidbounce.utils.rotation.curve.KinematicMouse
 import net.ccbluex.liquidbounce.utils.rotation.curve.MouseTrajectory
+import net.ccbluex.liquidbounce.utils.rotation.curve.searchPair
 import net.ccbluex.liquidbounce.utils.rotation.curve.simulateTrajectory
 import net.ccbluex.liquidbounce.utils.rotation.curve.unwrapAngles
 import net.ccbluex.liquidbounce.utils.rotation.math.Vec2
 import net.ccbluex.liquidbounce.utils.rotation.math.YawSpan
 import net.ccbluex.liquidbounce.utils.rotation.math.SampleWindow
 import net.ccbluex.liquidbounce.utils.rotation.math.SimplexField
+import net.ccbluex.liquidbounce.utils.rotation.math.AccelSpan
+import net.ccbluex.liquidbounce.utils.rotation.math.accelerateAngle
+import net.ccbluex.liquidbounce.utils.rotation.math.diskCandidates
+import net.ccbluex.liquidbounce.utils.rotation.math.quantizeDelta
+import net.ccbluex.liquidbounce.utils.rotation.math.traceBox
 import net.minecraft.util.AxisAlignedBB
 import net.minecraft.util.Vec3
 import org.junit.Assert.assertEquals
@@ -73,5 +82,45 @@ class TrackAimMathTest {
         val row = listOf(Vec2(0.0, 0.0), null, Vec2(0.4, 0.2))
         val found = largestCell(listOf(row))
         assertTrue(found != null)
+    }
+
+    @Test
+    fun `acceleration stays inside the turn limit`() {
+        val stepped = accelerateAngle(0f, 40f, 12f, 4f, AccelSpan(1f, 2f, 8f, 0f, false))
+        assertTrue(stepped in 0f..12f)
+    }
+
+    @Test
+    fun `mouse delta quantizes to the sensitivity step`() {
+        val stepped = quantizeDelta(0f, 1f, 0.5f)
+        assertEquals(0.9f, stepped, 1e-4f)
+    }
+
+    @Test
+    fun `delta disk keeps the zero offset`() {
+        assertEquals(5, diskCandidates(2f, 4).size)
+        assertEquals(0f, diskCandidates(2f, 4).first().yawDelta, 0f)
+    }
+
+    @Test
+    fun `surface grid sees a box straight ahead`() {
+        val eyes = Vec3(0.0, 1.0, 0.0)
+        val box = AxisAlignedBB(-0.4, 0.0, 2.0, 0.4, 2.0, 2.6)
+        val bounds = surfaceBounds(eyes, box, doubleArrayOf(-40.0, 40.0), doubleArrayOf(-40.0, 40.0))
+        assertTrue(bounds.tightYaw[0].isFinite() && bounds.tightPitch[1].isFinite())
+        assertTrue(boxDistance(eyes, 0.0, 0.0, box) != null)
+        assertTrue(traceBox(eyes, 0f, 0f, 6.0, box) != null)
+    }
+
+    @Test
+    fun `kinematic mouse closes a small gap`() {
+        val moved = KinematicMouse().step(0.0, 0.0, 8.0, 0.0, 4.0)
+        assertTrue(moved.x > 0.0)
+    }
+
+    @Test
+    fun `parameter search returns one of the offered speeds`() {
+        val found = searchPair(listOf(0.0, 4.0, 8.0), listOf(1.0, 4.0), listOf(0.0))
+        assertTrue(found.first == 1.0 || found.first == 4.0)
     }
 }
