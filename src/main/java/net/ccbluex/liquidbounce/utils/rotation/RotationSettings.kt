@@ -31,7 +31,9 @@ open class RotationSettings(val moduleOwner: Module, generalApply: () -> Boolean
     ) { rotationsActive && generalApply() }
 
     open val modernAngleSmoothValue = choices(
-        "AngleSmooth", arrayOf("None", "Linear", "Sigmoid", "Interpolation", "Acceleration", "AI", "Neural"), "Linear"
+        "AngleSmooth", arrayOf(
+            "None", "Linear", "Sigmoid", "Interpolation", "Acceleration", "AI", "Neural", "Bezier", "Catmull", "Track"
+        ), "Linear"
     ) { rotationsActive && generalApply() }
 
     open val modernMovementCorrectionValue = choices(
@@ -176,6 +178,18 @@ open class RotationSettings(val moduleOwner: Module, generalApply: () -> Boolean
         modernAngleSmooth == "Acceleration" && modernDynamicAccel && generalApply()
     }
 
+    open val trackSpeedValue = float("TrackSpeed", 0.35f, 0.05f..1f) {
+        modernAngleSmooth == "Track" && generalApply()
+    }
+
+    open val trackLargeAngleValue = float("TrackLargeAngle", 30f, 1f..180f) {
+        modernAngleSmooth == "Track" && generalApply()
+    }
+
+    open val bezierDeviationValue = float("BezierDeviation", 0.35f, 0f..1.5f) {
+        modernAngleSmooth == "Bezier" && generalApply()
+    }
+
     open val modernShortStopValue = boolean("ShortStop", false) {
         rotationsActive && generalApply()
     }.apply { aliases("SimulateShortStop") }
@@ -254,6 +268,9 @@ open class RotationSettings(val moduleOwner: Module, generalApply: () -> Boolean
     val modernDynamicAccelCoef by modernDynamicAccelCoefValue
     val modernYawCrosshairAccel by modernYawCrosshairAccelValue
     val modernPitchCrosshairAccel by modernPitchCrosshairAccelValue
+    val trackSpeed by trackSpeedValue
+    val trackLargeAngle by trackLargeAngleValue
+    val bezierDeviation by bezierDeviationValue
     val modernShortStop by modernShortStopValue
     val modernShortStopRate by modernShortStopRateValue
     val modernFail by modernFailValue

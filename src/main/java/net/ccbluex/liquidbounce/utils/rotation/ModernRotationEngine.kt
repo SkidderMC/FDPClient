@@ -9,6 +9,12 @@ import net.ccbluex.liquidbounce.utils.client.MinecraftInstance
 import net.ccbluex.liquidbounce.utils.extensions.random
 import net.ccbluex.liquidbounce.utils.extensions.rotation
 import net.ccbluex.liquidbounce.utils.rotation.ai.NeuralRotationProvider
+import net.ccbluex.liquidbounce.utils.rotation.aim.TrackAim
+import net.ccbluex.liquidbounce.utils.rotation.curve.BezierPath
+import net.ccbluex.liquidbounce.utils.rotation.curve.CatmullRomSmoother
+import net.ccbluex.liquidbounce.utils.rotation.math.Vec2
+import net.ccbluex.liquidbounce.utils.rotation.math.perpendicular
+import net.minecraft.util.MathHelper
 import net.minecraft.entity.EntityLivingBase
 import kotlin.math.abs
 import kotlin.math.exp
@@ -36,6 +42,11 @@ object ModernRotationEngine : MinecraftInstance {
     private var failTicksElapsed = 0
     private var failTransitionDuration = 0
     private var failShiftRotation = Rotation.ZERO
+    private val curveHistory = ArrayList<Rotation>()
+    private val catmull = CatmullRomSmoother()
+    private var bezier: BezierPath? = null
+    private var bezierFrom: Rotation? = null
+    private var bezierTo: Rotation? = null
 
     fun reset() {
         previousRotation = null
@@ -45,6 +56,11 @@ object ModernRotationEngine : MinecraftInstance {
         failTicksElapsed = 0
         failTransitionDuration = 0
         failShiftRotation = Rotation.ZERO
+        curveHistory.clear()
+        bezier = null
+        bezierFrom = null
+        bezierTo = null
+        TrackAim.reset()
     }
 
     fun process(
@@ -64,6 +80,9 @@ object ModernRotationEngine : MinecraftInstance {
             "Acceleration" -> acceleration(currentRotation, targetRotation, settings)
             "AI" -> ai(currentRotation, targetRotation, settings, resetting)
             "Neural" -> neural(currentRotation, targetRotation, settings, resetting)
+            "Bezier" -> bezier(currentRotation, targetRotation, settings)
+            "Catmull" -> catmull(currentRotation, targetRotation)
+            "Track" -> track(currentRotation, targetRotation, settings)
             else -> linear(currentRotation, targetRotation, settings)
         }
 
@@ -79,6 +98,7 @@ object ModernRotationEngine : MinecraftInstance {
     }
 
     fun calculateTicks(currentRotation: Rotation, targetRotation: Rotation, settings: RotationSettings): Int {
+        val trackSnapshot = TrackAim.capture()
         val snapshot = EngineState(
             previousRotation,
             previousTargetRotation,
@@ -104,6 +124,7 @@ object ModernRotationEngine : MinecraftInstance {
             failTicksElapsed = snapshot.failTicksElapsed
             failTransitionDuration = snapshot.failTransitionDuration
             failShiftRotation = snapshot.failShiftRotation
+            TrackAim.restore(trackSnapshot)
         }
     }
 
@@ -469,6 +490,56 @@ object ModernRotationEngine : MinecraftInstance {
         } else {
             sigmoidSpeed * (turnSpeed + directionChange).coerceIn(0f, 1f)
         }
+    }
+
+    private fun bezier(currentRotation: Rotation, targetRotation: Rotation, settings: RotationSettings): Rotation {
+        val active = bezier
+        if (active == null || bezierFrom != currentRotation || bezierTo != targetRotation) {
+            bezierFrom = currentRotation
+            bezierTo = targetRotation
+            bezier = buildBezier(currentRotation, targetRotation, settings.bezierDeviation.toDouble())
+        }
+        val path = bezier ?: return targetRotation
+        path.advance(1.0 / (path.durationTicks + 1).coerceAtLeast(1))
+        val point = path.evaluate(path.progress)
+        return Rotation(point.x.toFloat(), point.y.toFloat().coerceIn(-90f, 90f))
+    }
+
+    private fun buildBezier(from: Rotation, to: Rotation, deviation: Double): BezierPath {
+        val start = Vec2(from.yaw.toDouble(), from.pitch.toDouble())
+        val delta = Vec2(
+            MathHelper.wrapAngleTo180_float(to.yaw - from.yaw).toDouble(),
+            (to.pitch - from.pitch).toDouble(),
+        )
+        val side = if (delta.length() == 0.0) Vec2.ZERO else delta.perpendicular().normalize()
+        val bend = side.scale(delta.length() * deviation.coerceIn(-1.5, 1.5))
+        return BezierPath().also { path ->
+            path.points.add(start)
+            path.points.add(start.add(delta.scale(0.5)).add(bend))
+            path.points.add(start.add(delta))
+            path.durationTicks = 4
+            path.setProgress(0.0)
+        }
+    }
+
+    private fun catmull(currentRotation: Rotation, targetRotation: Rotation): Rotation {
+        curveHistory.add(currentRotation)
+        while (curveHistory.size > 8) curveHistory.removeAt(0)
+        return catmull.smooth(curveHistory.toList(), curveHistory.toList(), targetRotation)
+    }
+
+    private fun track(currentRotation: Rotation, targetRotation: Rotation, settings: RotationSettings): Rotation {
+        val player = mc.thePlayer
+        val target = RotationUtils.aimTargetEntity as? net.minecraft.entity.EntityLivingBase
+        val eyes = player?.getPositionEyes(1f)
+        val box = target?.entityBoundingBox?.expand(target.collisionBorderSize.toDouble(), target.collisionBorderSize.toDouble(), target.collisionBorderSize.toDouble())
+        return TrackAim.step(
+            currentRotation,
+            targetRotation,
+            TrackAim.Subject(target, eyes, box),
+            settings.trackSpeed.toDouble(),
+            settings.trackLargeAngle.toDouble(),
+        )
     }
 
     private fun Rotation.towardsLinear(
