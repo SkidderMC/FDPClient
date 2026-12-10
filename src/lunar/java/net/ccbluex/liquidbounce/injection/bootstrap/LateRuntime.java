@@ -87,10 +87,8 @@ public final class LateRuntime {
                     @SuppressWarnings("unchecked")
                     Map<String, byte[]> baked = (Map<String, byte[]>) System.getProperties().get("fdpclient.lunar.bakedClasses");
                     byte[] bytes = baked == null ? null : baked.get(binary);
-                    if (bytes != null) {
-                        ForgeLaunchClassLoader.registerBytes(loader, binary, bytes);
-                        found = Class.forName(binary, false, loader);
-                    } else throw missing;
+                    if (bytes != null) found = ForgeLaunchClassLoader.define(loader, binary, bytes);
+                    else throw missing;
                 } else throw missing;
             }
             types.put(owner, found);

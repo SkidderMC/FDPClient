@@ -390,6 +390,8 @@ tasks.register("verifyBundledLibraries") {
 check.dependsOn("verifyBundledLibraries")
 
 shadowJar {
+    dependsOn("copyRefMap")
+    from("${buildDir}/resources/main/fdpclient.mixins.refmap.json")
     exclude "META-INF/*.SF", "META-INF/*.RSA", "META-INF/*.DSA"
     from sourceSets.lunar.output
     // Forge's Mixin remapper must share Forge's org.objectweb.asm type identity.
@@ -466,13 +468,16 @@ processResources {
 }
 
 tasks.register('copyRefMap') {
+    def refmap = file("${buildDir}/tmp/compileJava/fdpclient.mixins.refmap.json")
+    dependsOn(compileJava)
+    outputs.file("${buildDir}/resources/main/fdpclient.mixins.refmap.json")
     doLast {
+        if (!refmap.isFile()) throw new GradleException("Mixin refmap was not generated: ${refmap}")
         copy {
-            from "${buildDir}/tmp/compileJava/fdpclient.mixins.refmap.json"
+            from refmap
             into "${buildDir}/resources/main"
         }
     }
-    it.dependsOn(compileJava)
 }
 
 tasks.register('moveResources') {

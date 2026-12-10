@@ -184,9 +184,17 @@ public final class LunarAgent implements ClassFileTransformer {
             agent.failure = unwrap(failure);
             LateRuntime.activate(false);
             if (registered) instrumentation.removeTransformer(agent);
+            boolean rolledBack = true;
             if (redefined && !restore.isEmpty()) {
                 try { instrumentation.redefineClasses(restore.toArray(new ClassDefinition[0])); }
-                catch (Throwable rollback) { agent.failure.addSuppressed(rollback); }
+                catch (Throwable rollback) {
+                    rolledBack = false;
+                    agent.failure.addSuppressed(rollback);
+                }
+            }
+            if (rolledBack) {
+                active = null;
+                System.clearProperty("fdpclient.lunar.agentRegistered");
             }
             System.err.println("[FDPCLIENT] Runtime attachment failed while " + stage);
             agent.failure.printStackTrace();
@@ -217,18 +225,21 @@ public final class LunarAgent implements ClassFileTransformer {
     }
 
     private void startLate(Map<String, String> names, long deadline) throws Exception {
-        String gameLoop = names.get("func_71411_J");
-        boolean running = false;
-        while (!running) {
-            for (StackTraceElement[] stack : Thread.getAllStackTraces().values()) {
-                for (StackTraceElement frame : stack)
-                    if (frame.getClassName().equals("net.minecraft.client.Minecraft") && frame.getMethodName().equals(gameLoop)) running = true;
-            }
-            if (!running) { remaining(deadline); Thread.sleep(25); }
-        }
+        // Java 8 can return null frames from getAllStackTraces right after redefineClasses.
+        String getterName = names.get("func_71410_x");
+        String scheduleName = names.get("func_152344_a");
+        if (getterName == null || scheduleName == null)
+            throw new IllegalStateException("Lunar mappings are missing the Minecraft client entry points");
         Class<?> minecraft = Class.forName("net.minecraft.client.Minecraft", false, game);
-        Object instance = minecraft.getDeclaredMethod(names.get("func_71410_x")).invoke(null);
-        Method schedule = minecraft.getMethod(names.get("func_152344_a"), Runnable.class);
+        Method getter = minecraft.getDeclaredMethod(getterName);
+        Object found = getter.invoke(null);
+        while (found == null) {
+            remaining(deadline);
+            Thread.sleep(25);
+            found = getter.invoke(null);
+        }
+        final Object instance = found;
+        Method schedule = minecraft.getMethod(scheduleName, Runnable.class);
         CompletableFuture<Future<?>> preloaded = new CompletableFuture<>();
         schedule.invoke(instance, (Runnable) () -> {
             if (lateCancelled) return;

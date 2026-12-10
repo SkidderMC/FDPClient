@@ -23,7 +23,6 @@ import java.util.jar.*;
  */
 public final class ForgeAgent implements ClassFileTransformer {
     private static final String GET_MINECRAFT = "func_71410_x";
-    private static final String GAME_LOOP = "func_71411_J";
     private static final String SCHEDULE = "func_152344_a";
     private static final String RESOURCE_PACKS = "field_110449_ao";
     private static volatile ForgeAgent active;
@@ -141,9 +140,18 @@ public final class ForgeAgent implements ClassFileTransformer {
             agent.failure = unwrap(failure);
             LateRuntime.activate(false);
             if (registered) instrumentation.removeTransformer(agent);
+            boolean rolledBack = true;
             if (redefined && !restore.isEmpty()) {
                 try { instrumentation.redefineClasses(restore.toArray(new ClassDefinition[restore.size()])); }
-                catch (Throwable rollback) { agent.failure.addSuppressed(rollback); }
+                catch (Throwable rollback) {
+                    rolledBack = false;
+                    agent.failure.addSuppressed(rollback);
+                }
+            }
+            if (rolledBack) {
+                active = null;
+                System.clearProperty("fdpclient.forge.agentRegistered");
+                System.clearProperty("fdpclient.lunar.agentRegistered");
             }
             System.err.println("[FDPCLIENT] Forge attachment failed while " + stage);
             agent.failure.printStackTrace();
@@ -179,16 +187,16 @@ public final class ForgeAgent implements ClassFileTransformer {
 
     @SuppressWarnings("unchecked")
     private void start(final File runtime, long deadline) throws Exception {
-        boolean running = false;
-        while (!running) {
-            for (StackTraceElement[] stack : Thread.getAllStackTraces().values()) {
-                for (StackTraceElement frame : stack)
-                    if (frame.getClassName().equals("net.minecraft.client.Minecraft") && frame.getMethodName().equals(GAME_LOOP)) running = true;
-            }
-            if (!running) { remaining(deadline); Thread.sleep(25); }
-        }
+        // Java 8 can return null frames from getAllStackTraces right after redefineClasses.
         final Class<?> minecraft = Class.forName("net.minecraft.client.Minecraft", false, game);
-        final Object instance = minecraft.getDeclaredMethod(GET_MINECRAFT).invoke(null);
+        final Method getter = minecraft.getDeclaredMethod(GET_MINECRAFT);
+        Object found = getter.invoke(null);
+        while (found == null) {
+            remaining(deadline);
+            Thread.sleep(25);
+            found = getter.invoke(null);
+        }
+        final Object instance = found;
         Method schedule = minecraft.getMethod(SCHEDULE, Runnable.class);
         final CompletableFuture<Future<?>> preloaded = new CompletableFuture<Future<?>>();
         schedule.invoke(instance, (Runnable) new Runnable() {
@@ -209,8 +217,10 @@ public final class ForgeAgent implements ClassFileTransformer {
                 try {
                     Field packs = minecraft.getDeclaredField(RESOURCE_PACKS);
                     packs.setAccessible(true);
+                    Object packList = packs.get(instance);
+                    if (!(packList instanceof List)) throw new IllegalStateException("Forge resource pack list is missing");
                     Class<?> packType = Class.forName("net.minecraft.client.resources.FileResourcePack", true, game);
-                    ((List<Object>) packs.get(instance)).add(packType.getConstructor(File.class).newInstance(runtime));
+                    ((List<Object>) packList).add(packType.getConstructor(File.class).newInstance(runtime));
                     Class<?> runtimeType = Class.forName("net.ccbluex.liquidbounce.injection.lunar.LunarRuntime", true, game);
                     runtimeType.getMethod("startLate").invoke(null);
                     if (lateCancelled) throw new IllegalStateException("Forge attachment was cancelled before activation");
