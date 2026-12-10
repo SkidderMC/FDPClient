@@ -25,6 +25,8 @@ public final class ForgeAgent implements ClassFileTransformer {
     private static final String GET_MINECRAFT = "func_71410_x";
     private static final String SCHEDULE = "func_152344_a";
     private static final String RESOURCE_PACKS = "field_110449_ao";
+    private static final String CURRENT_SCREEN = "field_71462_r";
+    private static final String DISPLAY_SCREEN = "func_147108_a";
     private static volatile ForgeAgent active;
     private static volatile String nativeFailure;
     private final Instrumentation instrumentation;
@@ -226,6 +228,7 @@ public final class ForgeAgent implements ClassFileTransformer {
                     if (lateCancelled) throw new IllegalStateException("Forge attachment was cancelled before activation");
                     LateRuntime.activate(true);
                     runtimeType.getMethod("finishLate").invoke(null);
+                    reopenMainMenu(minecraft, instance);
                     System.setProperty("fdpclient.ready", "true");
                     System.setProperty("fdpclient.forge.ready", "true");
                     started.complete(null);
@@ -234,6 +237,20 @@ public final class ForgeAgent implements ClassFileTransformer {
         });
         started.get(remaining(deadline), TimeUnit.NANOSECONDS);
         System.out.println("[FDPCLIENT] Forge runtime attachment completed on the Minecraft client thread");
+    }
+
+    private void reopenMainMenu(Class<?> minecraft, Object instance) {
+        try {
+            Field current = minecraft.getDeclaredField(CURRENT_SCREEN);
+            current.setAccessible(true);
+            Object screen = current.get(instance);
+            if (!Class.forName("net.minecraft.client.gui.GuiMainMenu", false, game).isInstance(screen)) return;
+            Class<?> screenType = Class.forName("net.minecraft.client.gui.GuiScreen", false, game);
+            minecraft.getMethod(DISPLAY_SCREEN, screenType).invoke(instance, screen);
+        } catch (Throwable problem) {
+            System.err.println("[FDPCLIENT] Could not reopen the main menu after Forge attachment");
+            unwrap(problem).printStackTrace();
+        }
     }
 
     private Class<?> initializeEngine(ClassLoader loader, File runtime) throws Exception {
@@ -261,7 +278,7 @@ public final class ForgeAgent implements ClassFileTransformer {
 
     private File runtimeJar() throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        digest.update("forge-srg-1.8.9\n".getBytes("UTF-8"));
+        digest.update("forge-srg-1.8.9-private-mixin\n".getBytes("UTF-8"));
         InputStream hashed = new FileInputStream(payload);
         try {
             byte[] buffer = new byte[65536];
@@ -295,6 +312,8 @@ public final class ForgeAgent implements ClassFileTransformer {
                     byte[] data;
                     try { data = read(stream); }
                     finally { stream.close(); }
+                    if (name.endsWith(".class") && !name.startsWith("net/ccbluex/liquidbounce/injection/bootstrap/"))
+                        data = ClassFileNames.remap(data, Collections.<String, String>emptyMap(), true, false);
                     out.putNextEntry(new JarEntry(name));
                     out.write(data);
                     out.closeEntry();
@@ -366,7 +385,6 @@ public final class ForgeAgent implements ClassFileTransformer {
             if (failure == null) failure = problem;
             System.err.println("[FDPCLIENT] Forge agent error while loading " + name);
             problem.printStackTrace();
-            LateRuntime.activate(false);
         }
         return null;
     }

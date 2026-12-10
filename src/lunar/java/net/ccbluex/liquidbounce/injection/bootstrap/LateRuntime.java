@@ -40,7 +40,11 @@ public final class LateRuntime {
         }
     }
 
-    public static boolean active() { return ((AtomicBoolean) runtime().get("active")).get(); }
+    public static boolean active() {
+        // The game and the agent can each load this class. The property is the shared switch.
+        if (Boolean.getBoolean("fdpclient.forge.ready")) return true;
+        return ((AtomicBoolean) runtime().get("active")).get();
+    }
     public static void activate(boolean active) { ((AtomicBoolean) runtime().get("active")).set(active); }
 
     public static CallSite castBootstrap(MethodHandles.Lookup caller, String ignored, MethodType signature, String owner) throws Exception {
@@ -61,12 +65,15 @@ public final class LateRuntime {
         ((Map<?, ?>) runtime().get("dispatch")).clear();
         for (String cache : new String[]{"virtual", "types", "instances", "adapters"}) runtime().remove(cache);
         plans().clear();
-        for (Map.Entry<String, Map<String, Object>> entry : plans.entrySet()) {
-            Map<String, Object> plan = new HashMap<>(entry.getValue());
-            plan.put("states", new HashMap<Object, Object[]>());
-            plan.put("queue", new ReferenceQueue<Object>());
-            plans().put(entry.getKey(), plan);
-        }
+        for (Map.Entry<String, Map<String, Object>> entry : plans.entrySet()) addPlan(entry.getKey(), entry.getValue());
+    }
+
+    /** A class loaded after attachment, such as a menu opened later, still needs its plan. */
+    public static void addPlan(String owner, Map<String, Object> plan) {
+        Map<String, Object> copy = new HashMap<>(plan);
+        copy.put("states", new HashMap<Object, Object[]>());
+        copy.put("queue", new ReferenceQueue<Object>());
+        plans().put(owner, copy);
     }
 
     @SuppressWarnings("unchecked")
@@ -199,6 +206,51 @@ public final class LateRuntime {
             }
         }
         return new ConstantCallSite(handle.asType(callType));
+    }
+
+    /** Forge 1.8.9 runs on Java 8u51, whose C1 compiler crashes on invokedynamic in hot methods. */
+    public static int registerForgeSite(String owner, String name, String descriptor, int opcode, String origin, String callDescriptor) {
+        @SuppressWarnings("unchecked")
+        List<String[]> sites = (List<String[]>) runtime().computeIfAbsent("forgeSites", unused -> Collections.synchronizedList(new ArrayList<String[]>()));
+        synchronized (sites) {
+            sites.add(new String[]{owner, name, descriptor, Integer.toString(opcode), origin, callDescriptor});
+            return sites.size() - 1;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    public static Object forgeCall(int site, Object[] args) throws Throwable {
+        Map<Integer, MethodHandle> bound = (Map<Integer, MethodHandle>) runtime().computeIfAbsent("forgeBound", unused -> new ConcurrentHashMap<Integer, MethodHandle>());
+        MethodHandle handle = bound.get(site);
+        if (handle == null) {
+            List<String[]> sites = (List<String[]>) runtime().get("forgeSites");
+            String[] meta = sites.get(site);
+            ClassLoader loader = (ClassLoader) runtime().get("loader");
+            MethodType type = MethodType.fromMethodDescriptorString(meta[5], loader);
+            CallSite linked = bootstrap(privateLookup(type(meta[4]), LOOKUP), "forge", type,
+                meta[0], meta[1], meta[2], Integer.parseInt(meta[3]), meta[4]);
+            handle = linked.getTarget();
+            bound.put(site, handle);
+        }
+        return callFixed(handle, args);
+    }
+
+    public static Object forgeHandle(MethodHandle handle, Object[] args) throws Throwable {
+        return callFixed(handle, args);
+    }
+
+    /** invokeWithArguments spreads a varargs collector, so String[] becomes a String and the cast fails. */
+    @SuppressWarnings("unchecked")
+    private static Object callFixed(MethodHandle handle, Object[] args) throws Throwable {
+        if (args == null) args = new Object[0];
+        Map<MethodHandle, MethodHandle> cache = (Map<MethodHandle, MethodHandle>) runtime().computeIfAbsent("spread", unused -> new ConcurrentHashMap<MethodHandle, MethodHandle>());
+        MethodHandle spread = cache.get(handle);
+        if (spread == null) {
+            MethodHandle fixed = handle.asFixedArity();
+            spread = fixed.asSpreader(Object[].class, fixed.type().parameterCount()).asType(MethodType.methodType(Object.class, Object[].class));
+            cache.put(handle, spread);
+        }
+        return spread.invokeExact(args);
     }
 
     private static boolean overridden(Map<String, Object> plan, String key) throws ClassNotFoundException {

@@ -77,8 +77,20 @@ public final class EngineBootstrap {
         if (late.helpers.containsKey(internal)) return original;
         byte[] prepared = late.definitions.get(internal);
         if (prepared != null) return prepared;
-        // Cached game classes with no FDP hooks keep their original constructor and schema.
-        return late.containsOriginal(internal) ? original : adaptLatePayload(original);
+        // Menus and packets that load after attachment still need their mixins.
+        if (!late.containsOriginal(internal)) {
+            try {
+                byte[] definition = LateSchemaTransformer.include(late, internal, original, transform(name, original));
+                for (Map.Entry<String, byte[]> helper : late.helpers.entrySet())
+                    GeneratedClasses.publish(helper.getKey().replace('/', '.'), helper.getValue());
+                return definition;
+            } catch (Throwable failure) {
+                System.err.println("[FDPCLIENT] Could not hook " + name);
+                failure.printStackTrace();
+                return original;
+            }
+        }
+        return original;
     }
 
     public static synchronized byte[] adaptLatePayload(byte[] code) {

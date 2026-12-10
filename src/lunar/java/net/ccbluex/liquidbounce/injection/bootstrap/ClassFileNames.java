@@ -22,6 +22,10 @@ public final class ClassFileNames {
     }
 
     public static byte[] remap(byte[] original, Map<String, String> names, boolean privateMixin) throws IOException {
+        return remap(original, names, privateMixin, privateMixin);
+    }
+
+    public static byte[] remap(byte[] original, Map<String, String> names, boolean privateMixin, boolean lunarLibraries) throws IOException {
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(original));
         ByteArrayOutputStream bytes = new ByteArrayOutputStream(original.length + 256);
         DataOutputStream out = new DataOutputStream(bytes);
@@ -39,7 +43,7 @@ public final class ClassFileNames {
                 case 1:
                     String value = in.readUTF();
                     String target = names.get(value);
-                    if (target == null && (value.contains("func_") || value.contains("field_"))) {
+                    if (target == null && !names.isEmpty() && (value.contains("func_") || value.contains("field_"))) {
                         Matcher matcher = MEMBER.matcher(value);
                         StringBuffer replaced = new StringBuffer();
                         while (matcher.find()) {
@@ -53,7 +57,8 @@ public final class ClassFileNames {
                     if (privateMixin) renamed = renamed
                         // Keep the search prefix split so Shadow cannot relocate the search text itself.
                         .replace("org/".concat("spongepowered/asm/"), "net/ccbluex/liquidbounce/libraries/mixin/")
-                        .replace("org.".concat("spongepowered.asm."), "net.ccbluex.liquidbounce.libraries.mixin.")
+                        .replace("org.".concat("spongepowered.asm."), "net.ccbluex.liquidbounce.libraries.mixin.");
+                    if (lunarLibraries) renamed = renamed
                         .replace("org/".concat("objectweb/asm/"), "net/ccbluex/liquidbounce/libraries/asm/")
                         .replace("org.".concat("objectweb.asm."), "net.ccbluex.liquidbounce.libraries.asm.")
                         .replace("okhttp3/", "net/ccbluex/liquidbounce/libraries/lunar/okhttp3/")
@@ -64,7 +69,7 @@ public final class ClassFileNames {
                         .replace("jdk.nashorn.", "org.openjdk.nashorn.")
                         .replace("jdk/internal/dynalink/beans/StaticClass", "jdk/dynalink/beans/StaticClass")
                         .replace("jdk.internal.dynalink.beans.StaticClass", "jdk.dynalink.beans.StaticClass");
-                    if (privateMixin && (renamed.equals("okio") || renamed.equals("okhttp3"))) renamed = "net.ccbluex.liquidbounce.libraries.lunar." + renamed;
+                    if (lunarLibraries && (renamed.equals("okio") || renamed.equals("okhttp3"))) renamed = "net.ccbluex.liquidbounce.libraries.lunar." + renamed;
                     out.writeUTF(renamed);
                     continue;
                 case 3: case 4: case 9: case 10: case 11: case 12: case 17: case 18:

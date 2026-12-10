@@ -93,6 +93,34 @@ public final class LateSchemaTransformer implements Opcodes {
         return result;
     }
 
+    /** Mixins for a class that loads after attachment, for example the multiplayer screen. */
+    public static byte[] include(Result result, String name, byte[] original, byte[] patched) throws Exception {
+        if (result.definitions.containsKey(name)) return result.definitions.get(name);
+        if (!result.originals.containsKey(name)) result.originals.put(name, read(original));
+        if (patched == null || sameDefinition(original, patched)) return original;
+        ClassNode originalNode = result.originals.get(name), altered = read(patched);
+        result.patched.put(name, altered);
+        Map<String, Object> plan = plan(originalNode, altered);
+        result.plans.put(name, plan);
+        result.interfaces.addAll(addedInterfaces(originalNode, altered));
+        LateRuntime.addPlan(name, plan);
+        ClassNode companion = companion(result, originalNode, altered);
+        result.helpers.put(companion.name, write(companion, result.hierarchy));
+        ClassNode preserved = read(original);
+        preserved.version = Math.max(V1_8, preserved.version);
+        Map<String, MethodNode> replacements = methodMap(altered);
+        for (int index = 0; index < preserved.methods.size(); index++) {
+            MethodNode method = preserved.methods.get(index);
+            MethodNode replacement = replacements.get(method.name + method.desc);
+            if (replacement == null || method.name.equals("<clinit>") || (method.access & (ACC_ABSTRACT | ACC_NATIVE)) != 0) continue;
+            preserved.methods.set(index, gated(result, originalNode, method, replacement));
+        }
+        byte[] definition = write(preserved, result.hierarchy);
+        requireSameSchema(originalNode, read(definition));
+        result.definitions.put(name, definition);
+        return definition;
+    }
+
     private static boolean sameDefinition(byte[] original, byte[] changed) {
         return Arrays.equals(original, changed) || Arrays.equals(comparable(original), comparable(changed));
     }
@@ -299,11 +327,11 @@ public final class LateSchemaTransformer implements Opcodes {
         body.add(new JumpInsnNode(IFNE, enabled));
         body.add(unchanged.instructions);
         body.add(enabled);
-        if (result.dispatch.contains(owner.name + "." + original.name + original.desc)) body.add(dispatch(owner.name, original));
+        if (result.dispatch.contains(owner.name + "." + original.name + original.desc)) body.add(dispatch(owner.name, active));
         body.add(active.instructions);
         unchanged.instructions = body;
         unchanged.tryCatchBlocks.addAll(active.tryCatchBlocks);
-        unchanged.maxLocals = Math.max(original.maxLocals, patched.maxLocals);
+        unchanged.maxLocals = Math.max(active.maxLocals, Math.max(original.maxLocals, patched.maxLocals));
         return unchanged;
     }
 
@@ -344,12 +372,35 @@ public final class LateSchemaTransformer implements Opcodes {
         body.add(new LdcInsnNode(owner)); body.add(new LdcInsnNode(method.name)); body.add(new LdcInsnNode(method.desc));
         body.add(new MethodInsnNode(INVOKESTATIC, RUNTIME, "override", "(Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/invoke/MethodHandle;", false));
         body.add(new InsnNode(DUP)); body.add(new JumpInsnNode(IFNULL, unchanged));
-        body.add(new VarInsnNode(ALOAD, 0));
-        int variable = 1;
-        for (Type argument : Type.getArgumentTypes(method.desc)) {
-            body.add(new VarInsnNode(argument.getOpcode(ILOAD), variable)); variable += argument.getSize();
+        if (forgeJava8()) {
+            int handle = method.maxLocals;
+            method.maxLocals = handle + 1;
+            body.add(new VarInsnNode(ASTORE, handle));
+            Type[] arguments = Type.getArgumentTypes(method.desc);
+            body.add(new LdcInsnNode(arguments.length + 1));
+            body.add(new TypeInsnNode(ANEWARRAY, "java/lang/Object"));
+            body.add(new InsnNode(DUP)); body.add(new InsnNode(ICONST_0)); body.add(new VarInsnNode(ALOAD, 0)); body.add(new InsnNode(AASTORE));
+            int variable = 1;
+            for (int index = 0; index < arguments.length; index++) {
+                body.add(new InsnNode(DUP));
+                body.add(new LdcInsnNode(index + 1));
+                body.add(new VarInsnNode(arguments[index].getOpcode(ILOAD), variable));
+                box(body, arguments[index]);
+                body.add(new InsnNode(AASTORE));
+                variable += arguments[index].getSize();
+            }
+            body.add(new VarInsnNode(ALOAD, handle));
+            body.add(new InsnNode(SWAP));
+            body.add(new MethodInsnNode(INVOKESTATIC, RUNTIME, "forgeHandle", "(Ljava/lang/invoke/MethodHandle;[Ljava/lang/Object;)Ljava/lang/Object;", false));
+            unbox(body, Type.getReturnType(method.desc));
+        } else {
+            body.add(new VarInsnNode(ALOAD, 0));
+            int variable = 1;
+            for (Type argument : Type.getArgumentTypes(method.desc)) {
+                body.add(new VarInsnNode(argument.getOpcode(ILOAD), variable)); variable += argument.getSize();
+            }
+            body.add(new MethodInsnNode(INVOKEVIRTUAL, "java/lang/invoke/MethodHandle", "invokeExact", "(Ljava/lang/Object;" + method.desc.substring(1), false));
         }
-        body.add(new MethodInsnNode(INVOKEVIRTUAL, "java/lang/invoke/MethodHandle", "invokeExact", "(Ljava/lang/Object;" + method.desc.substring(1), false));
         body.add(new InsnNode(Type.getReturnType(method.desc).getOpcode(IRETURN)));
         body.add(unchanged); body.add(new InsnNode(POP));
         return body;
@@ -364,7 +415,7 @@ public final class LateSchemaTransformer implements Opcodes {
 
     private static void rewrite(Result result, String origin, MethodNode method, boolean companion, ClassNode context) {
         boolean moved = companion && context != null && !context.name.equals(origin);
-        lowerAllocations(result, origin, method);
+        lowerAllocations(result, origin, method, companion);
         for (AbstractInsnNode instruction : method.instructions.toArray()) {
             if (instruction instanceof FieldInsnNode) {
                 FieldInsnNode field = (FieldInsnNode) instruction;
@@ -374,6 +425,7 @@ public final class LateSchemaTransformer implements Opcodes {
                     continue; // Physical fields may be initialized before super() initializes this.
                 boolean get = field.getOpcode() == GETFIELD || field.getOpcode() == GETSTATIC;
                 boolean instance = field.getOpcode() == GETFIELD || field.getOpcode() == PUTFIELD;
+                if (forgeDirect(result, companion, field.owner, field.name, field.desc, true)) continue;
                 String call = "(" + (instance ? "L" + field.owner + ";" : "") + (get ? "" : field.desc) + ")" + (get ? field.desc : "V");
                 linked(result, origin, method, field, field.name, call, field.owner, field.name, field.desc, field.getOpcode());
             } else if (instruction instanceof MethodInsnNode) {
@@ -381,6 +433,7 @@ public final class LateSchemaTransformer implements Opcodes {
                 if (call.owner.equals("java/lang/Object") && call.name.equals("getClass") && call.desc.equals("()Ljava/lang/Class;"))
                     method.instructions.insertBefore(call, new MethodInsnNode(INVOKESTATIC, RUNTIME, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;", false));
                 if (call.name.equals("<init>") || (!call.owner.startsWith("net/minecraft/") && !(moved && call.getOpcode() == INVOKESPECIAL))) continue;
+                if (forgeDirect(result, companion, call.owner, call.name, call.desc, false)) continue;
                 String descriptor = call.getOpcode() == INVOKESTATIC ? call.desc : "(L" + call.owner + ";" + call.desc.substring(1);
                 linked(result, origin, method, call, call.name, descriptor, call.owner, call.name, call.desc, call.getOpcode());
             } else if (instruction instanceof TypeInsnNode) {
@@ -391,6 +444,7 @@ public final class LateSchemaTransformer implements Opcodes {
                         String descriptor = cast.desc.startsWith("[") ? cast.desc : "L" + cast.desc + ";";
                         Type target = Type.getType(descriptor);
                         if (!visible(result, origin, target)) method.instructions.set(cast, castBridge(result, target));
+                        else if (forgeJava8()) method.instructions.insertBefore(cast, new MethodInsnNode(INVOKESTATIC, RUNTIME, "unwrap", "(Ljava/lang/Object;)Ljava/lang/Object;", false));
                         else method.instructions.set(cast, new InvokeDynamicInsnNode("cast", "(Ljava/lang/Object;)" + descriptor, CAST, cast.desc));
                     } else {
                         method.instructions.insertBefore(cast, new LdcInsnNode(cast.desc));
@@ -430,7 +484,17 @@ public final class LateSchemaTransformer implements Opcodes {
         return false;
     }
 
-    private static void lowerAllocations(Result result, String origin, MethodNode method) {
+    /** Forge methods that already exist stay as real invokes. Boxing every call stalls the Netty thread. */
+    private static boolean forgeDirect(Result result, boolean companion, String owner, String name, String descriptor, boolean field) {
+        if (companion || !forgeJava8() || !owner.startsWith("net/minecraft/")) return false;
+        Map<String, Object> plan = result.plans.get(owner);
+        if (plan == null) return true;
+        if (field) return !members(plan, "fields").containsKey(name + descriptor);
+        String[] meta = members(plan, "methods").get(name + descriptor);
+        return meta == null || !"added".equals(meta[2]);
+    }
+
+    private static void lowerAllocations(Result result, String origin, MethodNode method, boolean companion) {
         Deque<TypeInsnNode> allocations = new ArrayDeque<>();
         for (AbstractInsnNode instruction : method.instructions.toArray()) {
             if (instruction.getOpcode() == NEW) allocations.push((TypeInsnNode) instruction);
@@ -439,7 +503,7 @@ public final class LateSchemaTransformer implements Opcodes {
             if (call.getOpcode() != INVOKESPECIAL || !call.name.equals("<init>") || allocations.isEmpty() ||
                 !allocations.peek().desc.equals(call.owner)) continue;
             TypeInsnNode allocation = allocations.pop();
-            if (!call.owner.startsWith("net/minecraft/")) continue;
+            if (!call.owner.startsWith("net/minecraft/") || forgeDirect(result, companion, call.owner, "<init>", call.desc, false)) continue;
             AbstractInsnNode duplicate = allocation.getNext();
             while (duplicate != null && duplicate.getOpcode() < 0) duplicate = duplicate.getNext();
             if (duplicate == null || duplicate.getOpcode() != DUP)
@@ -467,10 +531,81 @@ public final class LateSchemaTransformer implements Opcodes {
             if (!visible(result, origin, arguments[index])) arguments[index] = Type.getType(Object.class);
         Type returns = Type.getReturnType(signature);
         Type exposedReturn = visible(result, origin, returns) ? returns : Type.getType(Object.class);
+        if (forgeJava8()) {
+            AbstractInsnNode linked = forgeLink(method, previous, owner, name, descriptor, opcode, origin, arguments, exposedReturn, returns.equals(exposedReturn));
+            if (!returns.equals(exposedReturn)) method.instructions.insert(linked, castBridge(result, returns));
+            return;
+        }
         InvokeDynamicInsnNode linked = new InvokeDynamicInsnNode(callName, Type.getMethodDescriptor(exposedReturn, arguments), LINK,
             owner, name, descriptor, opcode, origin);
         method.instructions.set(previous, linked);
         if (!returns.equals(exposedReturn)) method.instructions.insert(linked, castBridge(result, returns));
+    }
+
+    private static boolean forgeJava8() { return Boolean.getBoolean("fdpclient.forge.late"); }
+
+    /** Keeps invokedynamic out of Minecraft methods. Java 8u51 C1 crashes while compiling it. */
+    private static AbstractInsnNode forgeLink(MethodNode method, AbstractInsnNode previous, String owner, String name,
+                                              String descriptor, int opcode, String origin, Type[] arguments, Type exposedReturn, boolean unboxReturn) {
+        int site = LateRuntime.registerForgeSite(owner, name, descriptor, opcode, origin, Type.getMethodDescriptor(exposedReturn, arguments));
+        int local = method.maxLocals;
+        int[] slots = new int[arguments.length];
+        for (int index = 0; index < arguments.length; index++) {
+            slots[index] = local;
+            local += arguments[index].getSize();
+        }
+        method.maxLocals = local;
+        InsnList sequence = new InsnList();
+        for (int index = arguments.length - 1; index >= 0; index--)
+            sequence.add(new VarInsnNode(arguments[index].getOpcode(ISTORE), slots[index]));
+        sequence.add(new LdcInsnNode(site));
+        sequence.add(new LdcInsnNode(arguments.length));
+        sequence.add(new TypeInsnNode(ANEWARRAY, "java/lang/Object"));
+        for (int index = 0; index < arguments.length; index++) {
+            sequence.add(new InsnNode(DUP));
+            sequence.add(new LdcInsnNode(index));
+            sequence.add(new VarInsnNode(arguments[index].getOpcode(ILOAD), slots[index]));
+            box(sequence, arguments[index]);
+            sequence.add(new InsnNode(AASTORE));
+        }
+        sequence.add(new MethodInsnNode(INVOKESTATIC, RUNTIME, "forgeCall", "(I[Ljava/lang/Object;)Ljava/lang/Object;", false));
+        if (unboxReturn) unbox(sequence, exposedReturn);
+        method.instructions.insert(previous, sequence);
+        method.instructions.remove(previous);
+        return sequence.getLast();
+    }
+
+    private static void box(InsnList out, Type type) {
+        switch (type.getSort()) {
+            case Type.BOOLEAN: out.add(new MethodInsnNode(INVOKESTATIC, "java/lang/Boolean", "valueOf", "(Z)Ljava/lang/Boolean;", false)); break;
+            case Type.BYTE: out.add(new MethodInsnNode(INVOKESTATIC, "java/lang/Byte", "valueOf", "(B)Ljava/lang/Byte;", false)); break;
+            case Type.CHAR: out.add(new MethodInsnNode(INVOKESTATIC, "java/lang/Character", "valueOf", "(C)Ljava/lang/Character;", false)); break;
+            case Type.SHORT: out.add(new MethodInsnNode(INVOKESTATIC, "java/lang/Short", "valueOf", "(S)Ljava/lang/Short;", false)); break;
+            case Type.INT: out.add(new MethodInsnNode(INVOKESTATIC, "java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", false)); break;
+            case Type.LONG: out.add(new MethodInsnNode(INVOKESTATIC, "java/lang/Long", "valueOf", "(J)Ljava/lang/Long;", false)); break;
+            case Type.FLOAT: out.add(new MethodInsnNode(INVOKESTATIC, "java/lang/Float", "valueOf", "(F)Ljava/lang/Float;", false)); break;
+            case Type.DOUBLE: out.add(new MethodInsnNode(INVOKESTATIC, "java/lang/Double", "valueOf", "(D)Ljava/lang/Double;", false)); break;
+            default: break;
+        }
+    }
+
+    private static void unbox(InsnList out, Type type) {
+        switch (type.getSort()) {
+            case Type.VOID: out.add(new InsnNode(POP)); break;
+            case Type.BOOLEAN: out.add(new TypeInsnNode(CHECKCAST, "java/lang/Boolean")); out.add(new MethodInsnNode(INVOKEVIRTUAL, "java/lang/Boolean", "booleanValue", "()Z", false)); break;
+            case Type.BYTE: out.add(new TypeInsnNode(CHECKCAST, "java/lang/Byte")); out.add(new MethodInsnNode(INVOKEVIRTUAL, "java/lang/Byte", "byteValue", "()B", false)); break;
+            case Type.CHAR: out.add(new TypeInsnNode(CHECKCAST, "java/lang/Character")); out.add(new MethodInsnNode(INVOKEVIRTUAL, "java/lang/Character", "charValue", "()C", false)); break;
+            case Type.SHORT: out.add(new TypeInsnNode(CHECKCAST, "java/lang/Short")); out.add(new MethodInsnNode(INVOKEVIRTUAL, "java/lang/Short", "shortValue", "()S", false)); break;
+            case Type.INT: out.add(new TypeInsnNode(CHECKCAST, "java/lang/Integer")); out.add(new MethodInsnNode(INVOKEVIRTUAL, "java/lang/Integer", "intValue", "()I", false)); break;
+            case Type.LONG: out.add(new TypeInsnNode(CHECKCAST, "java/lang/Long")); out.add(new MethodInsnNode(INVOKEVIRTUAL, "java/lang/Long", "longValue", "()J", false)); break;
+            case Type.FLOAT: out.add(new TypeInsnNode(CHECKCAST, "java/lang/Float")); out.add(new MethodInsnNode(INVOKEVIRTUAL, "java/lang/Float", "floatValue", "()F", false)); break;
+            case Type.DOUBLE: out.add(new TypeInsnNode(CHECKCAST, "java/lang/Double")); out.add(new MethodInsnNode(INVOKEVIRTUAL, "java/lang/Double", "doubleValue", "()D", false)); break;
+            case Type.ARRAY:
+            case Type.OBJECT:
+                if (!"Ljava/lang/Object;".equals(type.getDescriptor())) out.add(new TypeInsnNode(CHECKCAST, type.getInternalName()));
+                break;
+            default: break;
+        }
     }
 
     private static MethodInsnNode castBridge(Result result, Type target) {
