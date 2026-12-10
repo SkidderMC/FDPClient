@@ -9,6 +9,7 @@ import net.ccbluex.liquidbounce.utils.client.MinecraftInstance
 import net.ccbluex.liquidbounce.utils.extensions.random
 import net.ccbluex.liquidbounce.utils.extensions.rotation
 import net.ccbluex.liquidbounce.utils.rotation.ai.NeuralRotationProvider
+import net.ccbluex.liquidbounce.utils.rotation.aim.AimStack
 import net.ccbluex.liquidbounce.utils.rotation.aim.TrackAim
 import net.ccbluex.liquidbounce.utils.rotation.curve.BezierPath
 import net.ccbluex.liquidbounce.utils.rotation.curve.CatmullRomSmoother
@@ -61,6 +62,7 @@ object ModernRotationEngine : MinecraftInstance {
         bezierFrom = null
         bezierTo = null
         TrackAim.reset()
+        AimStack.reset()
     }
 
     fun process(
@@ -99,6 +101,7 @@ object ModernRotationEngine : MinecraftInstance {
 
     fun calculateTicks(currentRotation: Rotation, targetRotation: Rotation, settings: RotationSettings): Int {
         val trackSnapshot = TrackAim.capture()
+        val aimSnapshot = AimStack.capture()
         val snapshot = EngineState(
             previousRotation,
             previousTargetRotation,
@@ -125,6 +128,7 @@ object ModernRotationEngine : MinecraftInstance {
             failTransitionDuration = snapshot.failTransitionDuration
             failShiftRotation = snapshot.failShiftRotation
             TrackAim.restore(trackSnapshot)
+            AimStack.restore(aimSnapshot)
         }
     }
 
@@ -531,6 +535,9 @@ object ModernRotationEngine : MinecraftInstance {
     private fun track(currentRotation: Rotation, targetRotation: Rotation, settings: RotationSettings): Rotation {
         val player = mc.thePlayer
         val target = RotationUtils.aimTargetEntity as? net.minecraft.entity.EntityLivingBase
+        if (player != null && target != null) {
+            return AimStack.turn(player, target, currentRotation, targetRotation, settings)
+        }
         val eyes = player?.getPositionEyes(1f)
         val box = target?.entityBoundingBox?.expand(target.collisionBorderSize.toDouble(), target.collisionBorderSize.toDouble(), target.collisionBorderSize.toDouble())
         return TrackAim.step(

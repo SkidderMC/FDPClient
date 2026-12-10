@@ -5,7 +5,13 @@
  */
 package net.ccbluex.liquidbounce.utils.rotation
 
+import net.ccbluex.liquidbounce.utils.rotation.aim.largestCell
+import net.ccbluex.liquidbounce.utils.rotation.aim.weightedSamples
+import net.ccbluex.liquidbounce.utils.rotation.curve.BrakeLimits
+import net.ccbluex.liquidbounce.utils.rotation.curve.MouseTrajectory
+import net.ccbluex.liquidbounce.utils.rotation.curve.simulateTrajectory
 import net.ccbluex.liquidbounce.utils.rotation.curve.unwrapAngles
+import net.ccbluex.liquidbounce.utils.rotation.math.Vec2
 import net.ccbluex.liquidbounce.utils.rotation.math.YawSpan
 import net.ccbluex.liquidbounce.utils.rotation.math.SampleWindow
 import net.ccbluex.liquidbounce.utils.rotation.math.SimplexField
@@ -46,5 +52,26 @@ class TrackAimMathTest {
         val span = YawSpan.range(origin, box)
         assertTrue(span[0].isFinite() && span[1].isFinite())
         assertTrue(span[1] >= span[0])
+    }
+
+    @Test
+    fun `mouse trajectory finishes on the requested distance`() {
+        val limits = BrakeLimits()
+        val steps = simulateTrajectory(MouseTrajectory(40.0, 0.0, 0.0, 4.0, 4.0, 4.0), limits)
+        assertTrue(steps.isNotEmpty())
+        assertEquals(40.0, steps.last().position, 1e-6)
+    }
+
+    @Test
+    fun `weighted samples follow the heavier angle`() {
+        val mean = weightedSamples(listOf(0.0 to 1.0, 10.0 to 3.0), false)
+        assertEquals(7.5, mean, 1e-6)
+    }
+
+    @Test
+    fun `largest filled rectangle uses the occupied cells`() {
+        val row = listOf(Vec2(0.0, 0.0), null, Vec2(0.4, 0.2))
+        val found = largestCell(listOf(row))
+        assertTrue(found != null)
     }
 }
