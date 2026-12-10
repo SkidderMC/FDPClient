@@ -78,7 +78,21 @@ public final class LateRuntime {
         Map<String, Class<?>> types = cache("types");
         Class<?> found = types.get(owner);
         if (found == null) {
-            found = Class.forName(owner.replace('/', '.'), false, (ClassLoader) runtime().get("loader"));
+            String binary = owner.replace('/', '.');
+            ClassLoader loader = (ClassLoader) runtime().get("loader");
+            try {
+                found = Class.forName(binary, false, loader);
+            } catch (ClassNotFoundException missing) {
+                if (Boolean.getBoolean("fdpclient.forge.late")) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, byte[]> baked = (Map<String, byte[]>) System.getProperties().get("fdpclient.lunar.bakedClasses");
+                    byte[] bytes = baked == null ? null : baked.get(binary);
+                    if (bytes != null) {
+                        ForgeLaunchClassLoader.registerBytes(loader, binary, bytes);
+                        found = Class.forName(binary, false, loader);
+                    } else throw missing;
+                } else throw missing;
+            }
             types.put(owner, found);
         }
         return found;

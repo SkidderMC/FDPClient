@@ -7,6 +7,7 @@
  */
 package net.ccbluex.liquidbounce.injection.lunar.engine;
 
+import net.ccbluex.liquidbounce.injection.bootstrap.ForgeLaunchClassLoader;
 import org.objectweb.asm.ClassReader;
 import org.spongepowered.asm.mixin.MixinEnvironment;
 import org.spongepowered.asm.mixin.transformer.IMixinTransformer;
@@ -57,6 +58,10 @@ final class GeneratedClasses {
         if (existing != null && !Arrays.equals(existing, generated)) throw new IOException("Generated class collision: " + name);
         Object metadata = System.getProperties().get("fdpclient.lunar.bakedClasses");
         if (metadata instanceof Map) ((Map<String, byte[]>) metadata).put(name, generated);
+        if (Boolean.getBoolean("fdpclient.forge.late")) {
+            ClassLoader game = (ClassLoader) System.getProperties().get("fdpclient.lunar.gameLoader");
+            ForgeLaunchClassLoader.registerBytes(game, name, generated);
+        }
         REGISTERED.add(name);
     }
 
