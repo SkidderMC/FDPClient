@@ -11,6 +11,7 @@ import net.ccbluex.liquidbounce.event.async.TickScheduler
 import net.ccbluex.liquidbounce.event.async.loopSequence
 import net.ccbluex.liquidbounce.features.module.Category
 import net.ccbluex.liquidbounce.features.module.Module
+import net.ccbluex.liquidbounce.features.module.modules.movement.Sprint
 import net.ccbluex.liquidbounce.utils.attack.CPSCounter
 import net.ccbluex.liquidbounce.utils.block.*
 import net.ccbluex.liquidbounce.utils.client.PacketUtils.sendPacket
@@ -546,6 +547,14 @@ object Scaffold : Module("Scaffold", Category.PLAYER, Category.SubCategory.PLAYE
     private val shouldPlaceHorizontally
         get() = scaffoldMode == "Telly" && mc.thePlayer.isMoving && (startHorizontally && blocksUntilAxisChange <= horizontalPlacements || !startHorizontally && blocksUntilAxisChange > verticalPlacements)
 
+    private var suppressSprintForPlacement = false
+
+    fun consumeSprintSuppression(): Boolean {
+        val suppressed = suppressSprintForPlacement
+        suppressSprintForPlacement = false
+        return suppressed
+    }
+
     // <--
 
     // Enabling module
@@ -560,6 +569,7 @@ object Scaffold : Module("Scaffold", Category.PLAYER, Category.SubCategory.PLAYE
         placeRotation = null
         ticksUntilJump = 0
         jumpTicks = jumpTicksRange.random()
+        suppressSprintForPlacement = false
     }
 
     // Events
@@ -728,10 +738,6 @@ object Scaffold : Module("Scaffold", Category.PLAYER, Category.SubCategory.PLAYE
             )
         }
 
-        // Sprint: keep momentum up while bridging forwards.
-        if (scaffoldMode == "Sprint" && player.onGround && player.isMoving) {
-            player.isSprinting = true
-        }
 
         // Jump: hop along the bridge for a higher, faster line.
         if (scaffoldMode == "Jump" && player.onGround && player.isMoving && !shouldGoDown) {
@@ -1618,18 +1624,14 @@ object Scaffold : Module("Scaffold", Category.PLAYER, Category.SubCategory.PLAYE
 
         val prevSize = stack.stackSize
         val suppressFirstPersonSwitchAnimation = autoBlock == "FakeSpoof" && SilentHotbar.isSlotModified(this)
-
-        val motionSprintActive = sprint && sprintMode == "MotionSprint" && thePlayer.isMoving
-        if (motionSprintActive) {
-            sendPacket(C0BPacketEntityAction(thePlayer, C0BPacketEntityAction.Action.STOP_SPRINTING))
-        }
+        val shouldSuppressSprint = sprint && sprintMode == "MotionSprint" && Sprint.packetsEnabled
 
         val clickedSuccessfully = thePlayer.onPlayerRightClick(clickPos, side, hitVec, stack)
+        // Apply MotionSprint to the following movement tick so the local speed and wire state agree.
 
-        if (motionSprintActive) {
-            sendPacket(C0BPacketEntityAction(thePlayer, C0BPacketEntityAction.Action.START_SPRINTING))
+        if (clickedSuccessfully && shouldSuppressSprint && thePlayer.isMoving) {
+            suppressSprintForPlacement = true
         }
-
         if (clickedSuccessfully) {
             if (!attempt) {
                 delayTimer.reset()
