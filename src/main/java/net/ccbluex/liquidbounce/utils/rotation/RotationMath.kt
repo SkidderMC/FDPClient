@@ -27,6 +27,9 @@ object RotationMath {
 
     fun angleDifference(target: Float, current: Float) = wrapDegrees(target - current)
 
+    /** Keeps the same facing on a continuous yaw axis relative to the last wire value. */
+    fun continuousYaw(previous: Float, target: Float) = previous + angleDifference(target, previous)
+
     fun rotationDifference(
         targetYaw: Float,
         targetPitch: Float,
@@ -86,5 +89,12 @@ object RotationMath {
         }
 
         return yaw + gcd * sign(delta)
+    }
+
+    /** Applies the same winding, step limit, and repeated-turn adjustment used by outgoing look packets. */
+    fun packetYaw(previousYaw: Float, targetYaw: Float, previousDeltaYaw: Float, gcd: Float): Float {
+        val continuousYaw = continuousYaw(previousYaw, targetYaw)
+        val steppedYaw = clampYawStep(previousYaw, continuousYaw)
+        return varyRepeatedYaw(steppedYaw, previousYaw, previousDeltaYaw, gcd)
     }
 }

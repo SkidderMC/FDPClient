@@ -118,4 +118,96 @@ class ConfigMigrationTest {
         assertTrue(bool(module, "SmartAutoBlock"))
         assertFalse(bool(module, "ForceBlockWhenStill"))
     }
+
+    @Test
+    fun `legacy Scaffold ServerFrame mode migrates to packet yaw alignment`() {
+        val legacy = JsonParser().parse(
+            """
+            {
+              "Scaffold": {
+                "Movement": {
+                  "Sprint": true,
+                  "SprintMode": "ServerFrame",
+                  "Swing": false
+                }
+              }
+            }
+            """.trimIndent()
+        ).asJsonObject
+
+        ConfigMigration.migrate(legacy, 0)
+
+        val movement = legacy.getAsJsonObject("Scaffold").getAsJsonObject("Movement")
+        assertEquals("Normal", movement.get("SprintMode").asString)
+        assertTrue(movement.get("AlignJumpImpulseToPacketYaw").asBoolean)
+        assertEquals(3, legacy.get("ConfigVersion").asInt)
+        assertFalse(movement.get("Swing").asBoolean)
+    }
+
+    @Test
+    fun `legacy ServerFrame migration preserves an explicit alignment choice`() {
+        val legacy = JsonParser().parse(
+            """{"Scaffold":{"Movement":{"SprintMode":"ServerFrame","AlignJumpImpulseToPacketYaw":false}}}"""
+        ).asJsonObject
+
+        ConfigMigration.migrate(legacy, 2)
+
+        val movement = legacy.getAsJsonObject("Scaffold").getAsJsonObject("Movement")
+        assertEquals("Normal", movement.get("SprintMode").asString)
+        assertFalse(movement.get("AlignJumpImpulseToPacketYaw").asBoolean)
+    }
+
+    @Test
+    fun `legacy flat Scaffold ServerFrame mode migrates to packet yaw alignment`() {
+        val legacy = JsonParser().parse(
+            """{"Scaffold":{"SprintMode":"ServerFrame","Swing":false}}"""
+        ).asJsonObject
+
+        ConfigMigration.migrate(legacy, 2)
+
+        val scaffold = legacy.getAsJsonObject("Scaffold")
+        assertEquals("Normal", scaffold.get("SprintMode").asString)
+        assertTrue(scaffold.get("AlignJumpImpulseToPacketYaw").asBoolean)
+        assertFalse(scaffold.get("Swing").asBoolean)
+    }
+
+    @Test
+    fun `legacy flat ServerFrame migration preserves explicit packet yaw choice`() {
+        val legacy = JsonParser().parse(
+            """{"Scaffold":{"SprintMode":"ServerFrame","AlignJumpImpulseToPacketYaw":false}}"""
+        ).asJsonObject
+
+        ConfigMigration.migrate(legacy, 2)
+
+        val scaffold = legacy.getAsJsonObject("Scaffold")
+        assertEquals("Normal", scaffold.get("SprintMode").asString)
+        assertFalse(scaffold.get("AlignJumpImpulseToPacketYaw").asBoolean)
+    }
+
+    @Test
+    fun `partially grouped ServerFrame profile preserves flat explicit alignment`() {
+        val legacy = JsonParser().parse(
+            """{"Scaffold":{"SprintMode":"ServerFrame","AlignJumpImpulseToPacketYaw":false,"Movement":{"Swing":false}}}"""
+        ).asJsonObject
+
+        ConfigMigration.migrate(legacy, 2)
+
+        val movement = legacy.getAsJsonObject("Scaffold").getAsJsonObject("Movement")
+        assertEquals("Normal", movement.get("SprintMode").asString)
+        assertFalse(movement.get("AlignJumpImpulseToPacketYaw").asBoolean)
+        assertFalse(movement.get("Swing").asBoolean)
+    }
+
+    @Test
+    fun `nested sprint mode takes precedence over a stale flat ServerFrame key`() {
+        val legacy = JsonParser().parse(
+            """{"Scaffold":{"SprintMode":"ServerFrame","Movement":{"SprintMode":"MotionSprint","AlignJumpImpulseToPacketYaw":false}}}"""
+        ).asJsonObject
+
+        ConfigMigration.migrate(legacy, 2)
+
+        val movement = legacy.getAsJsonObject("Scaffold").getAsJsonObject("Movement")
+        assertEquals("MotionSprint", movement.get("SprintMode").asString)
+        assertFalse(movement.get("AlignJumpImpulseToPacketYaw").asBoolean)
+    }
 }

@@ -25,6 +25,7 @@ import net.ccbluex.liquidbounce.utils.movement.MovementUtils
 import net.ccbluex.liquidbounce.utils.movement.projectedVanillaJumpHeight
 import net.ccbluex.liquidbounce.utils.render.RenderUtils
 import net.ccbluex.liquidbounce.utils.rotation.PlaceRotation
+import net.ccbluex.liquidbounce.utils.rotation.RotationMath
 import net.ccbluex.liquidbounce.utils.rotation.Rotation
 import net.ccbluex.liquidbounce.utils.rotation.RotationPriority
 import net.ccbluex.liquidbounce.utils.rotation.RotationSettingsWithRotationModes
@@ -135,8 +136,12 @@ object Scaffold : Module("Scaffold", Category.PLAYER, Category.SubCategory.PLAYE
     // Basic stuff
     val sprint by boolean("Sprint", false)
         .describe("Allow sprinting while bridging.")
-    val sprintMode by choices("SprintMode", arrayOf("Normal", "MotionSprint", "OnlyOnGround", "OnlyInAir"), "Normal") { sprint }
-        .describe("When sprinting is permitted.")
+    val sprintMode by choices(
+        "SprintMode", arrayOf("Normal", "MotionSprint", "OnlyOnGround", "OnlyInAir"), "Normal"
+    ) { sprint }
+        .describe("When sprinting is permitted, and how the sprint state stays in sync with the server across a jump.")
+    val alignJumpImpulseToPacketYaw by boolean("AlignJumpImpulseToPacketYaw", false) { sprint }
+        .describe("Use the movement packet yaw for the sprint-jump impulse.")
     private val swing by boolean("Swing", true).subjective()
         .describe("Swing the arm when placing.")
     private val down by boolean("Down", true) { !sameY && scaffoldMode !in arrayOf("GodBridge", "Telly") }
@@ -383,7 +388,7 @@ object Scaffold : Module("Scaffold", Category.PLAYER, Category.SubCategory.PLAYE
             "RotationTiming")
 
         moveValues(movementGroup,
-            "Sprint", "SprintMode", "Swing", "Down", "AutoJump", "AllowClutching",
+            "Sprint", "SprintMode", "AlignJumpImpulseToPacketYaw", "Swing", "Down", "AutoJump", "AllowClutching",
             "HorizontalClutchBlocks", "VerticalClutchBlocks", "SpeedLimiter", "SpeedLimit", "Slow",
             "SlowOnlyGround", "SlowSpeed", "JumpStrafe", "JumpStraightStrafe", "JumpDiagonalStrafe")
 
@@ -1006,7 +1011,7 @@ object Scaffold : Module("Scaffold", Category.PLAYER, Category.SubCategory.PLAYE
             // here the same way onPacket does: emit the shortest continuous offset from the last yaw
             // the server holds, so the wire delta stays <= 180 and never seam-jumps (GrimAC AimModulo360).
             val sr = RotationUtils.serverRotation
-            val continuousYaw = sr.yaw + RotationUtils.angleDifference(rotation.yaw, sr.yaw)
+            val continuousYaw = RotationMath.continuousYaw(sr.yaw, rotation.yaw)
             sendPacket(
                 C06PacketPlayerPosLook(
                     player.posX, player.posY, player.posZ,
@@ -1043,7 +1048,7 @@ object Scaffold : Module("Scaffold", Category.PLAYER, Category.SubCategory.PLAYE
 
         // Raw send bypasses onPacket; unwrap the yaw to a continuous offset (GrimAC AimModulo360).
         val sr = RotationUtils.serverRotation
-        val continuousYaw = sr.yaw + RotationUtils.angleDifference(rotation.yaw, sr.yaw)
+        val continuousYaw = RotationMath.continuousYaw(sr.yaw, rotation.yaw)
         sendPacket(
             C06PacketPlayerPosLook(
                 player.posX, player.posY, player.posZ,
