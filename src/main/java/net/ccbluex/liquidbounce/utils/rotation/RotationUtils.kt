@@ -615,6 +615,10 @@ object RotationUtils : MinecraftInstance, Listenable {
     fun getFixedAngleDelta(sensitivity: Float = mc.gameSettings.mouseSensitivity) =
         RotationMath.fixedAngleDelta(sensitivity)
 
+    /** Predicts the yaw used by the outgoing movement packet without advancing rotation history. */
+    fun previewMovementPacketYaw(targetYaw: Float): Float =
+        RotationMath.packetYaw(serverRotation.yaw, targetYaw, lastSentYawDelta, getFixedAngleDelta())
+
     /**
      * Returns angle that is legitimately accomplishable with player's current sensitivity
      */
@@ -820,15 +824,8 @@ object RotationUtils : MinecraftInstance, Listenable {
         // bounds every sent delta to <= 180. Same physical facing, just the short-way winding.
         val previousServerRotation = serverRotation
         val rotationSource = currentRotation ?: packet.rotation
-        val continuousYaw = previousServerRotation.yaw + angleDifferences(rotationSource, previousServerRotation).x
-
-        // Two shapes betray a generated aim regardless of where it points: a turn too large to come
-        // from a mouse in one tick, and a turn that repeats the previous one to the last decimal.
-        // Both are corrected here, at the single point every outgoing look passes through, and both
-        // stay far below what could move the aim off what it is pointing at.
-        val steppedYaw = RotationMath.clampYawStep(previousServerRotation.yaw, continuousYaw)
-        val sentYaw = RotationMath.varyRepeatedYaw(
-            steppedYaw, previousServerRotation.yaw, lastSentYawDelta, getFixedAngleDelta()
+        val sentYaw = RotationMath.packetYaw(
+            previousServerRotation.yaw, rotationSource.yaw, lastSentYawDelta, getFixedAngleDelta()
         )
 
         lastSentYawDelta = sentYaw - previousServerRotation.yaw

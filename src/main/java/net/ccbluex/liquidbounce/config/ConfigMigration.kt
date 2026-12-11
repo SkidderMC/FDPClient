@@ -10,7 +10,7 @@ import com.google.gson.JsonObject
 
 /** Versioned migration entry point plus flat-to-nested compatibility for grouped values. */
 object ConfigMigration {
-    const val CURRENT_VERSION = 2
+    const val CURRENT_VERSION = 3
 
     fun migrate(root: JsonObject, fromVersion: Int): JsonObject {
         var version = fromVersion.coerceAtLeast(0)
@@ -18,6 +18,7 @@ object ConfigMigration {
             when (version) {
                 0 -> migrateInitialSchema(root)
                 1 -> migratePacketDebuggerFilter(root)
+                2 -> migrateScaffoldServerFrame(root)
             }
             version++
         }
@@ -55,6 +56,27 @@ object ConfigMigration {
 
         val hasSelection = filterJson.entrySet().any { containsTrueBoolean(it.value) }
         filterJson.addProperty("Mode", if (hasSelection) "Selected" else "All")
+    }
+
+    private fun migrateScaffoldServerFrame(root: JsonObject) {
+        val scaffold = root["Scaffold"] as? JsonObject ?: return
+        val movement = scaffold["Movement"] as? JsonObject ?: scaffold
+        val sprintMode = movement["SprintMode"] ?: scaffold["SprintMode"] ?: return
+        if (!sprintMode.isJsonPrimitive || !sprintMode.asJsonPrimitive.isString ||
+            !sprintMode.asString.equals("ServerFrame", ignoreCase = true)
+        ) {
+            return
+        }
+
+        if (!movement.has("AlignJumpImpulseToPacketYaw")) {
+            val flatAlignment = scaffold["AlignJumpImpulseToPacketYaw"]
+            if (flatAlignment != null) {
+                movement.add("AlignJumpImpulseToPacketYaw", flatAlignment)
+            } else {
+                movement.addProperty("AlignJumpImpulseToPacketYaw", true)
+            }
+        }
+        movement.addProperty("SprintMode", "Normal")
     }
 
     private fun containsTrueBoolean(element: JsonElement): Boolean = when {

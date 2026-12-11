@@ -14,8 +14,11 @@ import net.ccbluex.liquidbounce.features.module.modules.movement.Sprint;
 import net.ccbluex.liquidbounce.features.module.modules.client.Animations;
 import net.ccbluex.liquidbounce.features.module.modules.client.Rotations;
 import net.ccbluex.liquidbounce.features.module.modules.player.scaffolds.Scaffold;
+import net.ccbluex.liquidbounce.features.module.modules.visual.FreeCam;
 import net.ccbluex.liquidbounce.features.module.modules.player.scaffolds.Tower;
 import net.ccbluex.liquidbounce.utils.movement.MovementUtils;
+import net.ccbluex.liquidbounce.utils.movement.MovementCorrection;
+import net.ccbluex.liquidbounce.utils.movement.SprintJumpFrame;
 import net.ccbluex.liquidbounce.utils.rotation.Rotation;
 import net.ccbluex.liquidbounce.utils.rotation.RotationSettings;
 import net.ccbluex.liquidbounce.utils.rotation.RotationUtils;
@@ -89,26 +92,30 @@ public abstract class MixinEntityLivingBase extends MixinEntity {
             motionY += (float) (getActivePotionEffect(Potion.jump).getAmplifier() + 1) * 0.1F;
 
         if (isSprinting()) {
-            float fixedYaw = this.rotationYaw;
-
             final RotationUtils rotationUtils = RotationUtils.INSTANCE;
             final Rotation currentRotation = rotationUtils.getCurrentRotation();
             final RotationSettings rotationData = rotationUtils.getActiveSettings();
-            // The sprint-jump boost must ride the same yaw the movement correction uses, otherwise the
-            // boost goes out along the camera yaw while GrimAC reconstructs it from the sent (silent)
-            // yaw -> a ~0.2*2*sin(dYaw/2) horizontal offset -> Simulation on every jump. Correction is
-            // active for the unified Silent/Strict movement-correction modes.
-            final boolean movementCorrected = rotationData != null
-                    && ("Silent".equals(rotationData.getModernMovementCorrection())
-                    || "Strict".equals(rotationData.getModernMovementCorrection()));
-            if (currentRotation != null && movementCorrected) {
-                fixedYaw = currentRotation.getYaw();
+            final Sprint sprint = Sprint.INSTANCE;
+            float sprintDirectionOffset = 0f;
+            if (sprint.handleEvents() && sprint.getMode().equals("Vanilla") && sprint.getAllDirections() && sprint.getJumpDirections()) {
+                sprintDirectionOffset = MathExtensionsKt.toDegreesF(MovementUtils.INSTANCE.getDirection()) - this.rotationYaw;
             }
 
-            final Sprint sprint = Sprint.INSTANCE;
-            if (sprint.handleEvents() && sprint.getMode().equals("Vanilla") && sprint.getAllDirections() && sprint.getJumpDirections()) {
-                fixedYaw += MathExtensionsKt.toDegreesF(MovementUtils.INSTANCE.getDirection()) - this.rotationYaw;
-            }
+            final boolean alignJumpImpulseToPacketYaw = Scaffold.INSTANCE.handleEvents()
+                    && Scaffold.INSTANCE.getAlignJumpImpulseToPacketYaw();
+            final MovementCorrection movementCorrection = MovementCorrection.fromTag(
+                    rotationData == null ? MovementCorrection.OFF.getTag() : rotationData.getModernMovementCorrection());
+            final float correctedYaw = movementCorrection.baseYaw(
+                    this.rotationYaw,
+                    currentRotation == null ? this.rotationYaw : currentRotation.getYaw()) + sprintDirectionOffset;
+            final float movementPacketYaw = alignJumpImpulseToPacketYaw
+                    ? (FreeCam.INSTANCE.shouldDisableRotations()
+                            ? rotationUtils.getServerRotation().getYaw()
+                            : rotationUtils.previewMovementPacketYaw(
+                                    currentRotation == null ? this.rotationYaw : currentRotation.getYaw()))
+                    : 0f;
+            final float fixedYaw = SprintJumpFrame.impulseYaw(
+                    correctedYaw, alignJumpImpulseToPacketYaw, movementPacketYaw);
 
             final float f = fixedYaw * 0.017453292F;
             motionX -= MathHelper.sin(f) * 0.2F;
