@@ -118,13 +118,14 @@ public final class LunarSmokeAgent {
             onGameThread(host, mc, () -> {
                 Object screen = host.getField("currentScreen").get(mc);
                 if (screen == null) throw new IllegalStateException("ClickGUI closed unexpectedly");
+                boolean scaffoldScenario = "scaffold-sprint".equals(System.getProperty("fdp.smoke.scenario"));
                 Class<?> settings = Class.forName("net.minecraft.world.WorldSettings", true, game);
                 Class<?> mode = Class.forName("net.minecraft.world.WorldSettings$GameType", true, game);
                 Class<?> type = Class.forName("net.minecraft.world.WorldType", true, game);
-                @SuppressWarnings({"unchecked", "rawtypes"}) Object creative = Enum.valueOf((Class) mode, "CREATIVE");
+                @SuppressWarnings({"unchecked", "rawtypes"}) Object gameMode = Enum.valueOf((Class) mode, scaffoldScenario ? "SURVIVAL" : "CREATIVE");
                 Object flat = type.getField("FLAT").get(null);
                 Object worldSettings = settings.getConstructor(long.class, mode, boolean.class, boolean.class, type)
-                    .newInstance(0L, creative, false, false, flat);
+                    .newInstance(0L, gameMode, false, false, flat);
                 host.getMethod("launchIntegratedServer", String.class, String.class, settings).invoke(mc, "FdpSmoke", "FdpSmoke", worldSettings);
             });
             long worldDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(70);
@@ -132,6 +133,15 @@ public final class LunarSmokeAgent {
                 Object player = host.getField("thePlayer").get(mc);
                 if (player != null && player.getClass().getField("ticksExisted").getInt(player) >= 40) break;
                 Thread.sleep(250);
+            }
+            if ("scaffold-sprint".equals(System.getProperty("fdp.smoke.scenario"))) {
+                String probeJar = System.getProperty("fdp.smoke.probeJar");
+                game.getClass().getMethod("addURL", URL.class).invoke(game, new File(probeJar).toURI().toURL());
+                Class.forName("net.ccbluex.liquidbounce.verification.ScaffoldSprintProbe", true, game)
+                    .getMethod("run").invoke(null);
+                write(report, "PASS Forge scaffold runtime\n");
+                onGameThread(host, mc, () -> host.getMethod("shutdown").invoke(mc));
+                return;
             }
             onGameThread(host, mc, () -> {
                 Object player = host.getField("thePlayer").get(mc);
