@@ -559,9 +559,8 @@ object RotationUtils : MinecraftInstance, Listenable {
         resetTicks = 0
 
         if (immediate || currentRotation == null) {
-            // On an immediate teardown (module disable) also clear the input/rotation history so the
-            // next tick's movement prediction carries no stale scaffold/silent modifiedInput or
-            // server-rotation, which otherwise desyncs GrimAC's Simulation on the toggle tick.
+            // Reset the queued history from the last rotation that actually reached the wire.
+            // Releasing a local aim cannot change the server's yaw; only dispatched packets do.
             resetRotation(resetHistory = immediate)
         }
 
@@ -574,7 +573,7 @@ object RotationUtils : MinecraftInstance, Listenable {
         return cancelTargetRotation(settings, immediate)
     }
 
-    private fun resetRotation(resetHistory: Boolean = false) {
+    private fun resetRotation(resetHistory: Boolean = false, resetServerRotation: Boolean = false) {
         resetTicks = 0
         currentRotation?.let { (yaw, _) ->
             mc.thePlayer?.let {
@@ -592,9 +591,9 @@ object RotationUtils : MinecraftInstance, Listenable {
         ModernRotationEngine.reset()
 
         if (resetHistory) {
-            val rotation = mc.thePlayer?.rotation ?: Rotation(0f, 0f)
+            val rotation = if (resetServerRotation) mc.thePlayer?.rotation ?: Rotation(0f, 0f) else serverRotation.copy()
             lastRotations = MutableList(MAX_CAPTURE_TICKS) { rotation.copy() }
-            actualServerRotation = rotation.copy()
+            if (resetServerRotation) actualServerRotation = rotation.copy()
             modifiedInput = MovementInput()
         }
     }
@@ -732,7 +731,7 @@ object RotationUtils : MinecraftInstance, Listenable {
     }
 
     val onWorld = handler<WorldEvent>(always = true) {
-        resetRotation(resetHistory = true)
+        resetRotation(resetHistory = true, resetServerRotation = true)
     }
 
     /**

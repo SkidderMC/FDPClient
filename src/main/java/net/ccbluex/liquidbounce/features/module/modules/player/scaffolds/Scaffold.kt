@@ -567,6 +567,11 @@ object Scaffold : Module("Scaffold", Category.PLAYER, Category.SubCategory.PLAYE
         val player = mc.thePlayer ?: return@loopSequence
 
         if (mc.playerController.currentGameType == WorldSettings.GameType.SPECTATOR) return@loopSequence
+        // Release the last placement yaw before Sprint computes this grounded tick's wire state.
+        if (scaffoldMode == "Telly" && player.onGround && RotationUtils.currentRotation != null) {
+            RotationUtils.cancelTargetRotation(options, immediate = true)
+        }
+
 
         mc.timer.timerSpeed = timer
 
