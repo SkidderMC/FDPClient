@@ -32,6 +32,18 @@ def stop_process(process):
             os.killpg(os.getpgid(process.pid), signal.SIGKILL)
         process.wait(timeout=30)
 
+def read_trace(path):
+    records = []
+    line_number = 0
+    try:
+        with path.open(encoding="utf-8") as trace:
+            for line_number, line in enumerate(trace, 1):
+                if line.strip():
+                    records.append(json.loads(line))
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        return [], f"line {line_number}: {error}"
+    return records, None
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -134,7 +146,7 @@ def main():
     fatal = [marker for marker in ('Exception in thread "Client thread"', "StackOverflowError",
                                   "java.lang.instrument ASSERTION FAILED") if marker in output]
     trace = sandbox / "trace.jsonl"
-    records = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()] if trace.exists() else []
+    records, trace_error = read_trace(trace)
     case_results = [record for record in records if record.get("type") == "end"]
     sprint_owner_probe = "probe=sprint-owner" in args.probe_property
     scenario_pass = args.scenario == "startup" or (
@@ -144,8 +156,9 @@ def main():
         and (sprint_owner_probe or any(record.get("type") == "block" for record in records))
     )
     pass_marker = "PASS Forge startup" if args.scenario == "startup" else "PASS Forge scaffold runtime"
-    summary = {"exit_code": process.returncode, "pass": process.returncode == 0 and pass_marker in text and scenario_pass and not fatal,
+    summary = {"exit_code": process.returncode, "pass": process.returncode == 0 and pass_marker in text and scenario_pass and not fatal and trace_error is None,
                "scenario_pass": scenario_pass, "trace_records": len(records), "cases": case_results,
+               "trace_error": trace_error,
                "fatal_diagnostics": fatal, "report": text, "sandbox": str(sandbox)}
     (sandbox / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(json.dumps(summary, indent=2))
