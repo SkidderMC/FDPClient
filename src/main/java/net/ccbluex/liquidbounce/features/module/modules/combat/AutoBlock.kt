@@ -3,6 +3,7 @@ package net.ccbluex.liquidbounce.features.module.modules.combat
 import net.ccbluex.liquidbounce.event.AttackEvent
 import net.ccbluex.liquidbounce.event.EventState
 import net.ccbluex.liquidbounce.event.GameTickEvent
+import net.ccbluex.liquidbounce.event.MotionEvent
 import net.ccbluex.liquidbounce.event.PacketEvent
 import net.ccbluex.liquidbounce.event.UpdateEvent
 import net.ccbluex.liquidbounce.event.handler
@@ -10,6 +11,7 @@ import net.ccbluex.liquidbounce.features.module.Category
 import net.ccbluex.liquidbounce.features.module.Module
 import net.ccbluex.liquidbounce.features.module.modules.combat.AutoClicker.canClick
 import net.ccbluex.liquidbounce.features.module.modules.combat.AutoClicker.canItemBlock
+import net.ccbluex.liquidbounce.features.module.modules.movement.NoSlow
 import net.ccbluex.liquidbounce.utils.attack.EntityUtils.isSelected
 import net.ccbluex.liquidbounce.utils.client.BlinkUtils
 import net.ccbluex.liquidbounce.utils.client.EntityLookup
@@ -38,6 +40,7 @@ import net.minecraft.network.play.client.C07PacketPlayerDigging
 import net.minecraft.network.play.client.C07PacketPlayerDigging.Action.RELEASE_USE_ITEM
 import net.minecraft.network.play.client.C03PacketPlayer
 import net.minecraft.network.play.client.C08PacketPlayerBlockPlacement
+import net.minecraft.network.play.client.C09PacketHeldItemChange
 import net.minecraft.network.play.server.S08PacketPlayerPosLook
 import net.minecraft.util.BlockPos
 import net.minecraft.util.EnumFacing
@@ -59,8 +62,8 @@ import kotlin.math.min
 @Suppress("TooManyFunctions")
 object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COMBAT_LEGIT) {
 
-    private val mode                  by choices("Mode", arrayOf("Attack", "Damage", "LagTest", "LagFull", "Universal", "Lag2Ticks", "Blink"), "Damage")
-        .describe("How to block attacks. LagTest/LagFull: lag probes that hold your own hits and replay them on a fixed schedule (LagFull keeps the block up for most of the cycle). Universal: the same lag-based probe with a randomized cycle. Lag2Ticks: a faster probe that mostly re-blocks within one or two ticks. Blink: a two/three tick probe that releases on the tick after the re-blink, or queues the C08 one tick early so it leaves in front of the next tick's movement.")
+    private val mode                  by choices("Mode", arrayOf("Attack", "Damage", "Damage2", "LagTest", "LagFull", "Universal", "Lag2Ticks", "Blink", "LegitBlink"), "Damage")
+        .describe("How to block attacks. Damage2: the same block timing as Damage, but the window is a single HurtTime value, with its own Damage2PingCompensation exactly like Damage's PingCompensation. LagTest/LagFull: lag probes that hold your own hits and replay them on a fixed schedule (LagFull keeps the block up for most of the cycle). Universal: the same lag-based probe with a randomized cycle. Lag2Ticks: a faster probe that mostly re-blocks within one or two ticks. Blink: a two/three tick probe that releases on the tick after the re-blink, or queues the C08 one tick early so it leaves in front of the next tick's movement. LegitBlink: the same release pattern as Blink with one extra idle tick per round and the 20% branch releasing a tick later, so the block stays down longer.")
     private val delay                 by int("Delay", 10, 0..20) { !lagProbe }
         .describe("Delay between blocks in ticks.")
     private val hold                  by int("Hold", 2, 0..20) { !lagProbe }
@@ -75,6 +78,13 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
         .describe("Compensate before duration by ping.")
     private val compensationThreshold by int("CompensationThreshold", 5, 0..10) { mode == "Damage" && pingCompensation }
         .describe("Maximum before time when ping compensation is enabled.")
+    private val hurtTimeDamage2      by int("HurtTime", 3, 0..10)                { mode == "Damage2" && !damage2PingCompensation }
+        .describe("Damage2: start blocking once your own hurt time is at or below this value, i.e. this many ticks before you can be hit again.")
+    private val damage2PingCompensation by boolean("Damage2PingCompensation", true) { mode == "Damage2" }
+        .describe("Damage2: compensate the HurtTime window by ping, exactly like Damage's PingCompensation.")
+    private val damage2CompensationThreshold by int("Damage2CompensationThreshold", 5, 0..10) {
+        mode == "Damage2" && damage2PingCompensation
+    }.describe("Damage2: maximum HurtTime window when ping compensation is enabled.")
     private val leftClickPressed      by boolean("LeftClickPressed", true)
         .describe("Only block when left mouse button is pressed.")
     private val rightClickPressed     by boolean("RightClickPressed", false)
@@ -98,6 +108,7 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
     init {
         group("General", "Mode", "Delay", "Hold", "Range")
         group("Damage", "OnlyWhenHurt", "Before", "PingCompensation", "CompensationThreshold")
+        group("Damage2", "HurtTime", "Damage2PingCompensation", "Damage2CompensationThreshold")
         group("Input", "LeftClickPressed", "RightClickPressed")
         group("LagProbe", "NoAttackWhileBlocking", "NoAttackWhileBlockingChance", "LagTestC08OnX2", "Lag2TicksNoX3")
     }
@@ -117,8 +128,15 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
     private val blinkMode: Boolean
         get() = mode == "Blink"
 
+    private val legitBlinkMode: Boolean
+        get() = mode == "LegitBlink"
+
+    /** Damage/Damage2 share the same key-press blocking path; only the hurt-time trigger differs. */
+    private val damageMode: Boolean
+        get() = mode == "Damage" || mode == "Damage2"
+
     private val lagProbe: Boolean
-        get() = lagMode || lagFullMode || universalMode || lag2TicksMode || blinkMode
+        get() = lagMode || lagFullMode || universalMode || lag2TicksMode || blinkMode || legitBlinkMode
 
     private val canBlock: Boolean
         get() = canClick && canItemBlock()
@@ -152,11 +170,40 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
     private var blinkCycle = 2
     private var blinkEarlyC08 = false
 
+    /** LegitBlink round length in ticks (3 or 4) and whether this round releases on x+2 instead of x+1. */
+    private var legitBlinkCycle = 3
+    private var legitBlinkLateRelease = false
+
     /** LagFull round length in ticks (3 or 4) and the tick that releases the C08 (1 = x+1, 2 = x+2). */
     private var lagFullCycle = 4
     private var lagFullReleaseAt = 1
 
     private var lagC07Queued = false
+
+    /**
+     * Prediction2 NoSlow: slot the burst's away C09 switched to (-1 when no such switch is pending),
+     * and whether the release tick handed the slowdown back for the next tick to pick up.
+     */
+    private var lagC09Away = -1
+    private var lagBlockingResume = false
+
+    /**
+     * Prediction2 on an idle tick: the away slot of a switch sent live ahead of the C03. Unlike
+     * [lagC09Away] this one never enters the queue; [onLagPostMotion] cuts back and re-blocks.
+     */
+    private var lagC09Direct = -1
+
+    /** Tick stamp of the last release, so the release tick itself is not handled as an idle tick. */
+    private var lagTickCount = 0
+    private var lagReleaseTick = -1
+
+    /**
+     * True while a lag round is actually on the wire: the queue is open, the block is up, or the
+     * release tick still owns the slowdown. NoSlow's Prediction2 stands down only inside a real
+     * round — outside one (no target, nothing blocking) it keeps its own two-tick cycle.
+     */
+    val lagCycleActive: Boolean
+        get() = handleEvents() && (lagHolding || lagBlocking || lagBlockingResume)
 
     private var lagAttackTarget: Entity? = null
 
@@ -169,6 +216,8 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
             "Universal" -> "Universal"
             "Lag2Ticks" -> "Lag2Ticks"
             "Blink" -> "Blink"
+            "LegitBlink" -> "LegitBlink"
+            "Damage2" -> "Damage2"
             else -> "${hold * 50L}"
         }
 
@@ -231,6 +280,23 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
         return hrt <= (player.maxHurtResistantTime / 2) + effectiveBefore()
     }
 
+ 
+    private fun shouldBlockByHurtTimeDamage2(): Boolean {
+        val player = mc.thePlayer ?: return false
+        if (player.hurtResistantTime <= 0) return false
+        return player.hurtTime <= damage2Window()
+    }
+
+    /** Damage2's equivalent of [effectiveBefore]: ping compensation replaces the fixed HurtTime. */
+    private fun damage2Window(): Int {
+        if (!damage2PingCompensation) return hurtTimeDamage2
+        return min(damage2CompensationThreshold, ping + 2)
+    }
+
+    /** Picks the hurt-time trigger that belongs to the current mode. */
+    private fun shouldBlockByHurt(): Boolean =
+        if (mode == "Damage2") shouldBlockByHurtTimeDamage2() else shouldBlockByHurtTime()
+
     // ── Post-swing block (AttackEvent) ──────────────────────────────────
 
     /**
@@ -273,14 +339,14 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
      * 4. The player is not yet blocking (either via this module or KillAura).
      */
     val onTick = handler<GameTickEvent> {
-        if (mode != "Damage") return@handler
+        if (!damageMode) return@handler
 
         if (mc.thePlayer == null) return@handler
         if (isBlocking || KillAura.blockStatus) return@handler
         if (!timer.hasTimePassed(delay * 50L)) return@handler
         if (!conditionsMet()) return@handler
         if (!hasTargetInRange()) return@handler
-        if (!shouldBlockByHurtTime()) return@handler
+        if (!shouldBlockByHurt()) return@handler
 
         if (canBlock && !physicalBlock) {
             timer.reset()
@@ -315,7 +381,7 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
         // Release once the hold expires or the block is no longer valid
         // (item swapped, no target for Damage mode).
         val stillValid = canItemBlock() &&
-            (mode != "Damage" || hasTargetInRange())
+            (!damageMode || hasTargetInRange())
 
         if (timer.hasTimeElapsed(hold * 50L) || !stillValid) {
             isBlocking = false
@@ -334,6 +400,14 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
         if (!lagProbe) {
             if (lagHolding || lagBlocking || lagForcedRender) lagReset()
             return@handler
+        }
+
+        // Prediction2's release tick deliberately runs un-slowed; the block is still up, so the
+        // slowdown comes back on the tick after it.
+        if (lagBlockingResume) {
+            lagBlockingResume = false
+            lagBlocking = true
+            lagForceRender()
         }
 
         val player = mc.thePlayer ?: return@handler
@@ -355,25 +429,30 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
 
         lagForceRender()
 
-        if (lagFullMode) {
-            tickLagFull(player.heldItem)
-            return@handler
+        lagTickCount++
+
+        when {
+            lagFullMode -> tickLagFull(player.heldItem)
+            universalMode || lag2TicksMode -> tickLag2(player.heldItem)
+            blinkMode -> tickBlink(player.heldItem)
+            legitBlinkMode -> tickLegitBlink(player.heldItem)
+            else -> tickLagTest(player.heldItem)
         }
 
-        if (universalMode || lag2TicksMode) {
-            tickLag2(player.heldItem)
-            return@handler
-        }
+        // An idle tick: the queue is closed and the block is still up. Give the C03 that is about
+        // to leave its own away-switch half; the POST half (see [onLagPostMotion]) cuts back.
+        tickIdlePrediction2(player)
+    }
 
-        if (blinkMode) {
-            tickBlink(player.heldItem)
-            return@handler
-        }
-
+    /** LagTest: fixed five-tick lag probe with the C07 at the head of every round. */
+    private fun tickLagTest(stack: ItemStack?) {
         when (lagPhase) {
             0 -> {
                 lagHolding = true
                 lagQueue(C07PacketPlayerDigging(RELEASE_USE_ITEM, BlockPos.ORIGIN, EnumFacing.DOWN))
+                // The away switch rides right behind the C07, so the whole burst reaches the
+                // server on a slot it is not blocking with.
+                armPrediction2C09()
                 lagBlocking = false
                 lagC07Queued = true
                 lagPhase = 1
@@ -381,12 +460,41 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
 
             1 -> lagPhase = 2
 
-            2 -> if (lagTestC08OnX2) lagRelease(player.heldItem) else lagPhase = 3
+            2 -> if (lagTestC08OnX2) {
+                lagRelease(stack)
+            } else {
+                lagPhase = 3
+            }
 
-            3 -> lagRelease(player.heldItem)
+            3 -> lagRelease(stack)
 
             else -> lagPhase = 0
         }
+    }
+
+
+    private fun tickIdlePrediction2(player: net.minecraft.client.entity.EntityPlayerSP) {
+        if (lagC09Direct >= 0 || lagHolding || !lagBlocking) return
+        if (lagReleaseTick == lagTickCount) return
+        if (!NoSlow.prediction2SwordActive) return
+
+        val away = (player.inventory.currentItem + 1) % 9
+        sendPacket(C09PacketHeldItemChange(away), triggerEvent = false)
+        lagC09Direct = away
+    }
+
+    /**
+     * Second half of an idle-tick Prediction2 switch: the C03 has gone out behind the away slot,
+     * so put the slot back and raise the block again — both ahead of the next C03.
+     */
+    val onLagPostMotion = handler<MotionEvent> { event ->
+        if (event.eventState != EventState.POST || lagC09Direct < 0) return@handler
+
+        val player = mc.thePlayer ?: return@handler
+
+        lagC09Direct = -1
+        sendPacket(C09PacketHeldItemChange(player.inventory.currentItem), triggerEvent = false)
+        player.heldItem?.let { sendPacket(C08PacketPlayerBlockPlacement(it), triggerEvent = false) }
     }
 
     val onLagPacket = handler<PacketEvent> { event ->
@@ -433,6 +541,8 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
         lag2Cycle = rollLag2Cycle()
         lagHolding = true
         lagQueue(C07PacketPlayerDigging(RELEASE_USE_ITEM, BlockPos.ORIGIN, EnumFacing.DOWN))
+        // The away switch rides right behind the C07 — the whole burst leaves on the away slot.
+        armPrediction2C09()
         lagBlocking = false
         lagC07Queued = true
         lagPhase = 1
@@ -465,16 +575,6 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
         }
     }
 
-    /**
-     * LagFull: the LagTest pacing with the C08 pushed later inside the round, so the server holds the
-     * block for most of the cycle. Every round opens like LagTest (re-open the queue, C07 at its
-     * head, nothing flushed yet) and the release tick is rolled per round:
-     *  - 35%  x C07 | x+1 C08 flush | x+2 idle | x+3 idle   (4 ticks, block held 3/4)
-     *  - 35%  x C07 | x+1 idle | x+2 C08 flush | x+3 idle   (4 ticks, block held 2/4)
-     *  - 30%  x C07 | x+1 C08 flush | x+2 idle              (3 ticks, block held 2/3)
-     * After the release the queue is closed (lagRelease flushed it), so the idle ticks' movement
-     * packets go out live until the next round re-opens the queue.
-     */
     private fun tickLagFull(stack: ItemStack?) {
         when (lagPhase) {
             0 -> {
@@ -499,12 +599,18 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
 
                 lagHolding = true
                 lagQueue(C07PacketPlayerDigging(RELEASE_USE_ITEM, BlockPos.ORIGIN, EnumFacing.DOWN))
+                // The away switch rides right behind the C07 — the whole burst leaves on it.
+                armPrediction2C09()
                 lagBlocking = false
                 lagC07Queued = true
                 lagPhase = 1
             }
 
-            1 -> if (lagFullReleaseAt == 1) lagRelease(stack, 2) else lagPhase = 2
+            1 -> if (lagFullReleaseAt == 1) {
+                lagRelease(stack, 2)
+            } else {
+                lagPhase = 2
+            }
 
             2 -> when {
                 lagFullReleaseAt == 2 -> lagRelease(stack, 3)
@@ -516,26 +622,7 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
         }
     }
 
-    /**
-     * Blink: the packet-order variant of the probe. Every round opens the same way (re-blink, C07
-     * at the head of the queue) and only differs in where the C08 leaves:
-     *
-     *  - 30%  x C07 | x+1 empty, flush -> C08 -> C03        (two ticks)
-     *  - 20%  x C07 | x+1 queue C08 behind the held C03 | x+2 flush
-     *  - 50%  x C07 | x+1 empty, flush -> C08 -> C03 | x+2 idle
-     *
-     * The non-early branches keep x+1 out of the queue entirely: the burst is flushed first and the
-     * C08 is sent right after it, outside the blink buffer, so the tick's own C03 follows the C08
-     * instead of being held behind it. Wire order is `C07 -> C03(x) -> C08 -> C03(x+1)`, i.e. one
-     * tick of full-speed movement between the release and the block coming back up.
-     *
-     * The 20% branch does the opposite: the C08 is queued one tick before the flush, so the burst
-     * reads `C07 -> C03(x) -> C08 -> C03(x+1)` with the C08 as the last packet the queue hands
-     * over before x+1's own movement. The server releases the block, applies one tick of full-speed
-     * movement, raises the block again and only then consumes the slowed movement of x+1 - the
-     * unblocked span stays at a single tick, and every packet that follows the C08 is already the
-     * 0.2x one the server predicts.
-     */
+ 
     private fun tickBlink(stack: ItemStack?) {
         when (lagPhase) {
             0 -> {
@@ -547,39 +634,25 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
 
                 lagHolding = true
                 lagQueue(C07PacketPlayerDigging(RELEASE_USE_ITEM, BlockPos.ORIGIN, EnumFacing.DOWN))
+                // The away switch rides right behind the C07 — the whole burst leaves on it.
+                armPrediction2C09()
                 lagBlocking = false
                 lagC07Queued = true
                 lagPhase = 1
             }
 
-            1 -> {
-                if (blinkEarlyC08) {
-                    // Queued here, one tick ahead of the flush. The tick's own C03 is held after it,
-                    // so the C08 ends up between the movement of x and x+1 instead of behind both.
-                    lagQueue(C08PacketPlayerBlockPlacement(stack))
-                    lagBlocking = true
-                    lagC07Queued = false
-                    lagPhase = 2
-                } else {
-                    // x+1 stays empty: flush the held burst, then raise the block outside the
-                    // queue. This tick's own C03 is sent afterwards and is already the 0.2x
-                    // movement the server predicts once it has read the C08.
-                    lagFlush()
-                    sendPacket(C08PacketPlayerBlockPlacement(stack), triggerEvent = false)
-
-                    lagBlocking = true
-                    lagForceRender()
-
-                    lagC07Queued = false
-                    lagPhase = if (blinkCycle == 2) 0 else 3
-                }
-            }
+            1 -> lagPhase = blinkTick1(stack)
 
             2 -> {
-                // The C08 is already in the queue: flush only, the release tick belongs to the
-                // previous tick and this one's movement goes out live on the slowed speed.
-                lagFlush()
-                lagBlocking = true
+                if (lagC09Away >= 0) {
+                    // x+2 carries the switch: flush, put the slot back and raise the block.
+                    releaseWithPrediction2C09(stack)
+                } else {
+                    // The C08 is already in the queue: flush only, the release tick belongs to the
+                    // previous tick and this one's movement goes out live on the slowed speed.
+                    lagFlush()
+                    lagBlocking = true
+                }
                 lagPhase = 0
             }
 
@@ -587,7 +660,108 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
         }
     }
 
+    /** x+1 of a Blink round: early-C08 queueing, or the release itself. Returns the next phase. */
+    private fun blinkTick1(stack: ItemStack?): Int {
+        return when {
+            // Prediction2 owns the switch and stays inside the window one more tick.
+            lagC09Away >= 0 && blinkEarlyC08 -> {
+                lagBlocking = false
+                lagC07Queued = false
+                2
+            }
+
+            // The switch is already queued: flush, put the slot back and raise the block in one go.
+            lagC09Away >= 0 -> {
+                releaseWithPrediction2C09(stack)
+                if (blinkCycle == 2) 0 else 3
+            }
+
+            // C08 queued one tick ahead of the flush, behind the movement of x.
+            blinkEarlyC08 -> {
+                lagQueue(C08PacketPlayerBlockPlacement(stack))
+                lagBlocking = true
+                lagC07Queued = false
+                2
+            }
+
+            // Flush the burst, then raise the block outside the queue; the own C03 follows the C08.
+            else -> {
+                lagFlush()
+                sendPacket(C08PacketPlayerBlockPlacement(stack), triggerEvent = false)
+
+                lagBlocking = true
+                lagForceRender()
+
+                lagC07Queued = false
+                if (blinkCycle == 2) 0 else 3
+            }
+        }
+    }
+
+    private fun tickLegitBlink(stack: ItemStack?) {
+        when (lagPhase) {
+            0 -> {
+                val roll = nextInt(endExclusive = 100)
+
+                legitBlinkCycle = if (roll < 50) 3 else 4
+                legitBlinkLateRelease = roll in 30..49
+
+                lagHolding = true
+                lagQueue(C07PacketPlayerDigging(RELEASE_USE_ITEM, BlockPos.ORIGIN, EnumFacing.DOWN))
+                // The away switch rides right behind the C07 — the whole burst leaves on it.
+                armPrediction2C09()
+                lagBlocking = false
+                lagC07Queued = true
+                lagPhase = 1
+            }
+
+            1 -> {
+                if (legitBlinkLateRelease) {
+                    // x+1 stays empty: its movement joins the held burst and leaves ahead of the C08.
+                    lagPhase = 2
+                } else {
+                    legitBlinkRelease(stack)
+                    lagPhase = 3
+                }
+            }
+
+            2 -> {
+                legitBlinkRelease(stack)
+                lagPhase = 0
+            }
+
+            3 -> lagPhase = if (legitBlinkCycle == 3) 0 else 4
+
+            else -> lagPhase = 0
+        }
+    }
+
+    /**
+     * Flush the held burst first, then raise the block outside the queue so the release tick's own
+     * C03 follows the C08 instead of being held behind it.
+     */
+    private fun legitBlinkRelease(stack: ItemStack?) {
+        if (lagC09Away >= 0) {
+            releaseWithPrediction2C09(stack)
+            return
+        }
+
+        lagFlush()
+        sendPacket(C08PacketPlayerBlockPlacement(stack), triggerEvent = false)
+
+        lagBlocking = true
+        lagForceRender()
+
+        lagC07Queued = false
+    }
+
     private fun lagRelease(stack: ItemStack?, nextPhase: Int = 4) {
+        if (lagC09Away >= 0) {
+            releaseWithPrediction2C09(stack)
+            lagPhase = nextPhase
+            return
+        }
+
         lagHolding = true
         lagQueue(C08PacketPlayerBlockPlacement(stack))
         lagFlush()
@@ -597,6 +771,39 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
 
         lagC07Queued = false
         lagPhase = nextPhase
+    }
+
+    /** Prediction2 NoSlow: arm the away switch on the last hold tick of the round. */
+    private fun armPrediction2C09() {
+        if (NoSlow.prediction2SwordActive) queuePrediction2C09()
+    }
+
+    /** Slot switch queued ahead of the last held tick's movement; it flushes one tick later. */
+    private fun queuePrediction2C09() {
+        val slot = mc.thePlayer?.inventory?.currentItem ?: return
+
+        lagC09Away = (slot + 1) % 9
+        lagQueue(C09PacketHeldItemChange(lagC09Away))
+    }
+
+    /**
+     * Prediction2 NoSlow: the burst carries the away switch, so the last held tick's movement reaches
+     * the server on a slot it is not blocking with. The switch back and the C08 leave after the flush,
+     * outside the queue, and this release tick deliberately keeps the slowdown off - the block is
+     * still up, so the next tick picks the slowdown back up.
+     */
+    private fun releaseWithPrediction2C09(stack: ItemStack?) {
+        lagFlush()
+
+        val local = mc.thePlayer?.inventory?.currentItem ?: 0
+        sendPacket(C09PacketHeldItemChange(local), triggerEvent = false)
+        sendPacket(C08PacketPlayerBlockPlacement(stack), triggerEvent = false)
+
+        lagC09Away = -1
+        lagC07Queued = false
+        lagBlocking = false
+        lagBlockingResume = true
+        lagForceRender()
     }
 
     private fun lagHoldsBlockAgainstAttack(): Boolean {
@@ -629,6 +836,8 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
         if (!lagHolding) return
 
         lagHolding = false
+        // The tick that flushes a round is its release tick, never an idle one.
+        lagReleaseTick = lagTickCount
 
         lagPadBlockBurst()
 
@@ -692,6 +901,25 @@ object AutoBlock : Module("AutoBlock", Category.COMBAT, Category.SubCategory.COM
 
     private fun lagReset() {
         lagFlush()
+
+        // A round dropped mid-flight may have left the server on the away slot of a Prediction2
+        // switch; the queued C09 already went out with the flush.
+        if (lagC09Away >= 0) {
+            mc.thePlayer?.let {
+                sendPacket(C09PacketHeldItemChange(it.inventory.currentItem), triggerEvent = false)
+            }
+            lagC09Away = -1
+        }
+
+        // Same for an idle-tick switch that never reached its POST half.
+        if (lagC09Direct >= 0) {
+            mc.thePlayer?.let {
+                sendPacket(C09PacketHeldItemChange(it.inventory.currentItem), triggerEvent = false)
+            }
+            lagC09Direct = -1
+        }
+
+        lagBlockingResume = false
 
         // A cycle dropped after its C08 would leave the server holding a block nothing releases.
         if (lagBlocking && !KillAura.blockStatus) {
