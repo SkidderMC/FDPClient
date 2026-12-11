@@ -17,6 +17,7 @@ import net.ccbluex.liquidbounce.utils.extensions.setSprintSafely
 import net.ccbluex.liquidbounce.utils.inventory.InventoryUtils.serverOpenInventory
 import net.ccbluex.liquidbounce.utils.rotation.RotationUtils.activeSettings
 import net.ccbluex.liquidbounce.utils.rotation.RotationUtils.currentRotation
+import net.minecraft.client.entity.EntityPlayerSP
 import net.minecraft.network.play.client.C0BPacketEntityAction
 import net.minecraft.potion.Potion
 import net.minecraft.util.MovementInput
@@ -62,6 +63,8 @@ object Sprint : Module("Sprint", Category.MOVEMENT, Category.SubCategory.MOVEMEN
 
     private val anticheatSprint by boolean("AntiCheatSprint", true)
         .describe("Stop sprinting when a silent rotation points more than ~45 degrees off your movement; modern anticheats reject sprinting off the yaw sent to the server.")
+    val packetsEnabled: Boolean
+        get() = !handleEvents() || mode == "Legit" || !noPackets
 
     private var isSprinting = false
 
@@ -82,39 +85,38 @@ object Sprint : Module("Sprint", Category.MOVEMENT, Category.SubCategory.MOVEMEN
     override val tag
         get() = mode
 
+    private fun applySprintState(player: EntityPlayerSP, state: Boolean) {
+        player setSprintSafely state
+        isSprinting = player.isSprinting
+    }
+
     fun correctSprintState(movementInput: MovementInput, isUsingItem: Boolean) {
         val player = mc.thePlayer ?: return
         val scaffoldActive = Scaffold.handleEvents()
         val scaffoldControlsSprint = scaffoldActive && Scaffold.sprint
+        val scaffoldModeSprint = scaffoldActive && Scaffold.scaffoldMode == "Sprint" && player.onGround && player.isMoving
+        val suppressSprint = scaffoldActive && Scaffold.consumeSprintSuppression()
 
         if (SuperKnockback.breakSprint()) {
-            player setSprintSafely false
+            applySprintState(player, false)
             return
         }
 
         if (scaffoldActive) {
-            if (!Scaffold.sprint) {
-                player setSprintSafely false
-                isSprinting = false
-                return
-            }
-
-            if (!Scaffold.canSprint) {
-                player setSprintSafely false
-                isSprinting = false
+            val scaffoldCanSprint = Scaffold.canSprint && (Scaffold.sprint || scaffoldModeSprint)
+            if (!scaffoldCanSprint) {
+                applySprintState(player, false)
                 return
             }
 
             if (Scaffold.eagle == "Normal" && player.isMoving && player.onGround && Scaffold.eagleSneaking && Scaffold.eagleSprint) {
-                player setSprintSafely true
-                isSprinting = true
+                applySprintState(player, !suppressSprint && !shouldStopSprinting(movementInput, isUsingItem, true))
                 return
             }
 
-            val ignoreDirectionCheck = scaffoldControlsSprint && mode == "Vanilla"
-
-            player setSprintSafely !shouldStopSprinting(movementInput, isUsingItem, ignoreDirectionCheck)
-            isSprinting = player.isSprinting
+            val ignoreDirectionCheck = (scaffoldControlsSprint || scaffoldModeSprint) && mode == "Vanilla"
+            val newState = !suppressSprint && !shouldStopSprinting(movementInput, isUsingItem, ignoreDirectionCheck)
+            applySprintState(player, newState)
 
             if (player.isSprinting && mode != "Legit") {
                 if (!allDirectionsLimitSpeedGround || player.onGround) {
@@ -125,14 +127,16 @@ object Sprint : Module("Sprint", Category.MOVEMENT, Category.SubCategory.MOVEMEN
             return
         }
 
-        if (!handleEvents() || onlyOnSprintPress && !player.isSprinting && !mc.gameSettings.keyBindSprint.isKeyDown && !SuperKnockback.startSprint() && !isSprinting)
-            return
-
-        val ignoreDirectionCheck = Scaffold.handleEvents() && Scaffold.sprint && Scaffold.canSprint && mode == "Vanilla"
+        if (!handleEvents()) return
+        if (onlyOnSprintPress && !player.isSprinting && !mc.gameSettings.keyBindSprint.isKeyDown) {
+            if (!SuperKnockback.startSprint() && !isSprinting) {
+                applySprintState(player, false)
+                return
+            }
+        }
 
         if (handleEvents() || alwaysCorrect) {
-            player setSprintSafely !shouldStopSprinting(movementInput, isUsingItem, ignoreDirectionCheck)
-            isSprinting = player.isSprinting
+            applySprintState(player, !shouldStopSprinting(movementInput, isUsingItem))
 
             if (player.isSprinting && allDirections && mode != "Legit") {
                 if (!allDirectionsLimitSpeedGround || player.onGround) {
@@ -142,6 +146,7 @@ object Sprint : Module("Sprint", Category.MOVEMENT, Category.SubCategory.MOVEMEN
             }
         }
     }
+
 
     private fun shouldStopSprinting(movementInput: MovementInput, isUsingItem: Boolean, ignoreDirectionCheck: Boolean = false): Boolean {
         val player = mc.thePlayer ?: return false
@@ -158,7 +163,7 @@ object Sprint : Module("Sprint", Category.MOVEMENT, Category.SubCategory.MOVEMEN
             movementInput.moveForward
         }
 
-        if (!player.isMoving) {
+        if (!movementInput.isMoving) {
             return true
         }
 

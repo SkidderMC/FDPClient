@@ -155,7 +155,7 @@ public abstract class MixinEntityPlayerSP extends MixinAbstractClientPlayer impl
 
         boolean sprinting = isSprinting() && !fakeSprint;
 
-        if (sprinting != serverSprintState) {
+        if (sprinting != serverSprintState && Sprint.INSTANCE.getPacketsEnabled()) {
             if (sprinting)
                 sendQueue.addToSendQueue(new C0BPacketEntityAction((EntityPlayerSP) (Object) this, START_SPRINTING));
             else sendQueue.addToSendQueue(new C0BPacketEntityAction((EntityPlayerSP) (Object) this, STOP_SPRINTING));
