@@ -37,6 +37,8 @@ class MotionLead {
     }
 
     fun positions(entity: EntityLivingBase, ticks: Int): ArrayList<Vec3> {
+        val forecast = net.ccbluex.liquidbounce.utils.simulation.PathForecast.positions(entity, ticks.coerceAtLeast(1))
+        if (forecast.isNotEmpty()) return forecast
         val motion = Vec3(entity.motionX, entity.motionY, entity.motionZ)
         return extrapolate(EntityBounds.interpolated(entity, 1f), motion, ticks.coerceAtLeast(1))
     }
