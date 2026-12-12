@@ -14,13 +14,19 @@ import net.minecraft.block.Block
 import net.minecraft.item.Item
 import org.lwjgl.input.Keyboard
 
+private fun Module.commandAliases(): Array<String> =
+    aliases.filter { alias -> alias.none(Char::isWhitespace) && !alias.equals(name, true) }
+        .map(String::lowercase)
+        .toTypedArray()
+
 /**
  * Module command
  *
  * @author opZywl
  */
+@Suppress("SpreadOperator")
 class ModuleCommand(val module: Module, val values: Collection<Value<*>> = module.values) :
-    Command(module.name.lowercase()) {
+    Command(module.name.lowercase(), *module.commandAliases()) {
 
     init {
         if (values.isEmpty())

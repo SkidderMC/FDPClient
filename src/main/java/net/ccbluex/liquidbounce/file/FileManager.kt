@@ -12,6 +12,7 @@ import net.ccbluex.liquidbounce.FDPClient
 import net.ccbluex.liquidbounce.FDPClient.background
 import net.ccbluex.liquidbounce.FDPClient.isStarting
 import net.ccbluex.liquidbounce.config.ConfigSystem
+import net.ccbluex.liquidbounce.config.LegacyModuleMerges
 import net.ccbluex.liquidbounce.event.ClientChange
 import net.ccbluex.liquidbounce.event.ClientChangeBus
 import net.ccbluex.liquidbounce.file.configs.*
@@ -165,6 +166,10 @@ object FileManager : MinecraftInstance, Iterable<FileConfig> by FILE_CONFIGS {
             } catch (e: Exception) {
                 LOGGER.error("[FileManager] Failed to load config file of ${it.file.name}.", e)
             }
+        }
+        if (LegacyModuleMerges.completeStartup { FDPClient.moduleManager[it] }) {
+            saveConfig(modulesConfig, false)
+            saveConfig(valuesConfig, false)
         }
         startupConfigLoadCompleted = true
     }

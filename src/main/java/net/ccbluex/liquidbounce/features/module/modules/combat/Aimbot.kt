@@ -8,6 +8,7 @@ package net.ccbluex.liquidbounce.features.module.modules.combat
 import net.ccbluex.liquidbounce.config.Configurable
 import net.ccbluex.liquidbounce.event.EventState
 import net.ccbluex.liquidbounce.event.MotionEvent
+import net.ccbluex.liquidbounce.event.MouseRotationEvent
 import net.ccbluex.liquidbounce.event.handler
 import net.ccbluex.liquidbounce.features.module.Category
 import net.ccbluex.liquidbounce.features.module.Module
@@ -26,12 +27,21 @@ import net.ccbluex.liquidbounce.utils.rotation.AlwaysRotationSettings
 import net.ccbluex.liquidbounce.utils.simulation.SimulatedPlayer
 import net.ccbluex.liquidbounce.utils.timing.MSTimer
 import net.minecraft.entity.Entity
+import net.minecraft.util.MathHelper
 import java.util.*
+import kotlin.math.abs
 import kotlin.math.atan
 
-object Aimbot : Module("Aimbot", Category.COMBAT, Category.SubCategory.COMBAT_LEGIT) {
+object Aimbot : Module(
+    "Aimbot",
+    Category.COMBAT,
+    Category.SubCategory.COMBAT_LEGIT,
+    legacyNames = arrayOf("AimAssist"),
+) {
 
-    private val range by float("Range", 4.4F, 1F..8F)
+    private val mode by choices("Mode", arrayOf("Rotate", "Assist"), "Rotate")
+        .describe("Rotate turns your view onto the target, Assist only nudges your mouse toward it.")
+    private val range by float("Range", 4.4F, 1F..10F)
         .describe("Max distance to aim at a target.")
     private val horizontalAim by boolean("HorizontalAim", true)
         .describe("Adjust yaw to track the target.")
@@ -75,12 +85,13 @@ object Aimbot : Module("Aimbot", Category.COMBAT, Category.SubCategory.COMBAT_LE
     private val horizontalBodySearchRange by floatRange("HorizontalBodySearchRange", 0f..1f, 0f..1f) { horizontalAim }
         .describe("Horizontal span of the target body to search.")
 
-    private val fov by float("FOV", 180F, 1F..180F)
+    private val fov by float("FOV", 180F, 1F..180F) { mode == "Rotate" }
         .describe("Field of view in which targets are valid.")
-    private val lock by boolean("Lock", true) { horizontalAim || verticalAim }
+    private val lock by boolean("Lock", true) { mode == "Rotate" && (horizontalAim || verticalAim) }
         .describe("Keep locking onto the target instead of assisting.")
     private val onClick by boolean("OnClick", false) { horizontalAim || verticalAim }
         .describe("Only aim while attacking.")
+        .apply { aliases("OnlyWhileClicking") }
     private val jitter by boolean("Jitter", false)
         .describe("Add small random shake to rotations.")
     private val yawJitterMultiplier by float("JitterYawMultiplier", 1f, 0.1f..2.5f)
@@ -93,8 +104,19 @@ object Aimbot : Module("Aimbot", Category.COMBAT, Category.SubCategory.COMBAT_LE
         .describe("Lock aim onto the target head.")
     private val headLockBlockHeight by float("HeadBlockHeight", -1f, -2f..0f) { headLock && center && lock }
         .describe("Vertical offset applied to the head lock.")
-    private val breakBlocks by boolean("BreakBlocks", true)
+    private val breakBlocks by boolean("BreakBlocks", true) { mode == "Rotate" }
         .describe("Allow aiming while breaking blocks.")
+
+    private val assistHorizontalFov by float("HorizontalFOV", 90f, 1f..180f) { mode == "Assist" }
+        .describe("Max angle to the target for the assist to engage.")
+    private val assistVerticalFov by float("VerticalFOV", 90f, 1f..180f) { mode == "Assist" }
+        .describe("Max pitch gap to the target for the assist to engage.")
+    private val horizontalStrength by float("HorizontalStrength", 0.35f, 0.05f..1f) { mode == "Assist" && horizontalAim }
+        .describe("Share of the yaw gap added to each mouse movement.")
+    private val verticalStrength by float("VerticalStrength", 0.35f, 0.05f..1f) { mode == "Assist" && verticalAim }
+        .describe("Share of the pitch gap added to each mouse movement.")
+    private val throughWalls by boolean("ThroughWalls", false) { mode == "Assist" }
+        .describe("Assist toward targets behind walls.")
 
     private val pointTracker = PointTracker().also { addValues(it.values) }
     private val usePointTracker by boolean("UsePointTracker", false) { horizontalAim || verticalAim }
@@ -113,10 +135,11 @@ object Aimbot : Module("Aimbot", Category.COMBAT, Category.SubCategory.COMBAT_LE
     private val aimPointGroup = Configurable("AimPoint")
     private val predictionGroup = Configurable("Prediction")
     private val jitterGroup = Configurable("Jitter")
+    private val assistGroup = Configurable("Assist")
 
     init {
         moveValues(aimGroup,
-            "Range", "FOV", "HorizontalAim", "VerticalAim", "Lock", "OnClick", "BreakBlocks")
+            "Mode", "Range", "FOV", "HorizontalAim", "VerticalAim", "Lock", "OnClick", "BreakBlocks")
 
         rotationOptions.nestInto(rotationsGroup)
 
@@ -129,12 +152,46 @@ object Aimbot : Module("Aimbot", Category.COMBAT, Category.SubCategory.COMBAT_LE
 
         moveValues(jitterGroup, "Jitter", "JitterYawMultiplier", "JitterPitchMultiplier")
 
+        moveValues(assistGroup,
+            "HorizontalFOV", "VerticalFOV", "HorizontalStrength", "VerticalStrength", "ThroughWalls")
+
+        listOf(rotationsGroup, aimPointGroup, predictionGroup, jitterGroup).forEach { group ->
+            group.setSupport { it && mode == "Rotate" }
+        }
+
         addValues(listOf(
-            aimGroup, rotationsGroup, aimPointGroup, predictionGroup, jitterGroup
+            aimGroup, rotationsGroup, aimPointGroup, predictionGroup, jitterGroup, assistGroup
         ))
     }
+
+    val onMouseRotation = handler<MouseRotationEvent> { event ->
+        if (mode != "Assist" || onClick && !mc.gameSettings.keyBindAttack.isKeyDown) return@handler
+        val player = mc.thePlayer ?: return@handler
+        val target = findAssistTarget(player) ?: return@handler
+
+        val targetRotation = searchCenter(
+            bb = target.hitBox,
+            outborder = false,
+            predict = true,
+            lookRange = range,
+            attackRange = range,
+            throughWallsRange = if (throughWalls) range else 0f,
+        ) ?: return@handler
+        val currentRotation = player.rotation
+        if (rotationDifference(targetRotation, currentRotation) > assistHorizontalFov) return@handler
+        if (abs(targetRotation.pitch - currentRotation.pitch) > assistVerticalFov) return@handler
+
+        if (horizontalAim) {
+            val yawGap = MathHelper.wrapAngleTo180_float(targetRotation.yaw - currentRotation.yaw)
+            event.cursorDeltaX += yawGap * horizontalStrength / 0.15
+        }
+        if (verticalAim) {
+            event.cursorDeltaY += (targetRotation.pitch - currentRotation.pitch) * verticalStrength / 0.15
+        }
+    }
+
     val onMotion = handler<MotionEvent> { event ->
-        if (event.eventState != EventState.POST) return@handler
+        if (event.eventState != EventState.POST || mode != "Rotate") return@handler
 
         val player = mc.thePlayer ?: return@handler
         val world = mc.theWorld ?: return@handler
@@ -174,6 +231,13 @@ object Aimbot : Module("Aimbot", Category.COMBAT, Category.SubCategory.COMBAT_LE
                 player.fixedSensitivityPitch += ((random.nextGaussian() - 0.5f) * pitchJitterMultiplier).toFloat()
             }
         }
+    }
+
+    private fun findAssistTarget(player: Entity): Entity? {
+        val world = mc.theWorld ?: return null
+        return world.loadedEntityList
+            .filter { isSelected(it, true) && player.getDistanceToEntityBox(it) <= range }
+            .minByOrNull { player.getDistanceToEntityBox(it) }
     }
 
     private fun findRotation(entity: Entity): Boolean {

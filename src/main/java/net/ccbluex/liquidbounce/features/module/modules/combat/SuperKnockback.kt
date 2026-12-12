@@ -10,6 +10,7 @@ import net.ccbluex.liquidbounce.config.Value
 import net.ccbluex.liquidbounce.event.*
 import net.ccbluex.liquidbounce.features.module.Category
 import net.ccbluex.liquidbounce.features.module.Module
+import net.ccbluex.liquidbounce.features.module.modules.combat.utils.HumanizedSprintReset
 import net.ccbluex.liquidbounce.utils.client.PacketUtils.sendPacket
 import net.ccbluex.liquidbounce.utils.client.PacketUtils.sendPackets
 import net.ccbluex.liquidbounce.utils.extensions.*
@@ -23,18 +24,23 @@ import net.minecraft.network.play.client.C0BPacketEntityAction
 import net.minecraft.network.play.client.C0BPacketEntityAction.Action.*
 import kotlin.math.abs
 
-object SuperKnockback : Module("SuperKnockback", Category.COMBAT, Category.SubCategory.COMBAT_RAGE) {
+object SuperKnockback : Module(
+    "SuperKnockback",
+    Category.COMBAT,
+    Category.SubCategory.COMBAT_RAGE,
+    legacyNames = arrayOf("MoreKB"),
+) {
 
-    private val chance by int("Chance", 100, 0..100)
+    private val chance by int("Chance", 100, 0..100) { mode != "Humanized" }
         .describe("Percent chance to apply the knockback boost.")
-    private val delay by int("Delay", 0, 0..500)
+    private val delay by int("Delay", 0, 0..500) { mode != "Humanized" }
         .describe("Minimum delay between knockback boosts.")
-    private val hurtTime by int("HurtTime", 10, 0..10)
+    private val hurtTime by int("HurtTime", 10, 0..10) { mode != "Humanized" }
         .describe("Only boost when target hurt-time is at or below this.")
 
     private val mode by choices(
         "Mode",
-        arrayOf("WTap", "SprintTap", "SprintTap2", "Old", "Silent", "Packet", "SneakPacket"),
+        arrayOf("WTap", "SprintTap", "SprintTap2", "Old", "Silent", "Packet", "SneakPacket", "Humanized"),
         "Old"
     )
 
@@ -73,6 +79,7 @@ object SuperKnockback : Module("SuperKnockback", Category.COMBAT, Category.SubCa
     private val wTapGroup = Configurable("WTap")
     private val sprintTap2Group = Configurable("SprintTap2")
     private val conditionsGroup = Configurable("Conditions")
+    private val humanized = HumanizedSprintReset(this) { mode == "Humanized" }
 
     init {
         moveValues(generalGroup, "Chance", "Delay", "HurtTime", "Mode")
@@ -81,9 +88,10 @@ object SuperKnockback : Module("SuperKnockback", Category.COMBAT, Category.SubCa
         moveValues(conditionsGroup,
             "MinRotationDiffFromEnemyToIgnore", "OnlyGround", "OnlyMove",
             "OnlyMoveForward", "OnlyWhenTargetGoesBack")
+        conditionsGroup.setSupport { it && mode != "Humanized" }
 
         addValues(listOf(
-            generalGroup, wTapGroup, sprintTap2Group, conditionsGroup,
+            generalGroup, wTapGroup, sprintTap2Group, conditionsGroup, humanized,
         ))
     }
     private var ticks = 0
@@ -108,9 +116,11 @@ object SuperKnockback : Module("SuperKnockback", Category.COMBAT, Category.SubCa
         blockTicksElapsed = 0
         ticksElapsed = 0
         sprintTicks = 0
+        humanized.onToggle(state)
     }
 
     val onAttack = handler<AttackEvent> { event ->
+        if (mode == "Humanized") return@handler
         val player = mc.thePlayer ?: return@handler
         val target = event.targetEntity as? EntityLivingBase ?: return@handler
         val distance = player.getDistanceToEntityBox(target)

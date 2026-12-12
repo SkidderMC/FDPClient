@@ -8,6 +8,7 @@ package net.ccbluex.liquidbounce.file.configs
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
 import net.ccbluex.liquidbounce.FDPClient.moduleManager
+import net.ccbluex.liquidbounce.config.LegacyModuleMerges
 import net.ccbluex.liquidbounce.features.module.ModuleBindAction
 import net.ccbluex.liquidbounce.features.module.ModuleBindModifier
 import net.ccbluex.liquidbounce.file.FileConfig
@@ -32,6 +33,7 @@ class ModulesConfig(file: File) : FileConfig(file) {
     @Throws(IOException::class)
     override fun loadConfig() {
         val json = file.readJson() as? JsonObject ?: return
+        LegacyModuleMerges.migrateModules(json)
 
         for ((key, value) in json.entrySet()) {
             runCatching {

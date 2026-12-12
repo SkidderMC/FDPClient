@@ -25,6 +25,7 @@ import net.ccbluex.liquidbounce.utils.client.ClientUtils.LOGGER
 import net.ccbluex.liquidbounce.utils.io.readJson
 import net.ccbluex.liquidbounce.utils.io.writeTextAtomic
 import net.ccbluex.liquidbounce.config.ConfigMigration
+import net.ccbluex.liquidbounce.config.LegacyModuleMerges
 import java.io.File
 import java.io.IOException
 
@@ -40,6 +41,7 @@ class ValuesConfig(file: File) : FileConfig(file) {
         val rawJson = file.readJson() as? JsonObject ?: return
         val sourceVersion = rawJson["ConfigVersion"]?.asInt ?: 0
         val json = ConfigMigration.migrate(rawJson, sourceVersion)
+        LegacyModuleMerges.migrateValues(json)
 
         val prevVersion = json["ClientVersion"]?.asString ?: "unknown"
         // Compare versions
