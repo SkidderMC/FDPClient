@@ -28,6 +28,8 @@ import net.minecraft.entity.player.EntityPlayer
 import net.ccbluex.liquidbounce.utils.timing.ClickDensitySpikeBank
 import net.ccbluex.liquidbounce.utils.timing.ClickPattern
 import net.ccbluex.liquidbounce.utils.timing.ClickPatterns
+import net.ccbluex.liquidbounce.utils.timing.PatternCursor
+import net.ccbluex.liquidbounce.utils.timing.RecordedClicks
 import net.ccbluex.liquidbounce.utils.timing.Clicker
 import net.ccbluex.liquidbounce.utils.kotlin.RandomUtils
 import net.ccbluex.liquidbounce.utils.kotlin.RandomUtils.nextBoolean
@@ -57,8 +59,12 @@ object AutoClicker : Module("AutoClicker", Category.COMBAT, Category.SubCategory
         .describe("Auto click the left mouse button (attack).")
     private val jitter by boolean("Jitter", false)
         .describe("Add small random timing jitter between clicks.")
-    private val clickPatternName by choices("ClickPattern", ClickPatterns.names, "Stabilized")
+    private val clickPatternName by choices("ClickPattern", ClickPatterns.names + "Recorded", "Stabilized")
         .describe("Shape of the click-timing distribution.")
+    private val recordedProfile by text("RecordedProfile", "latest") { clickPatternName == "Recorded" }
+        .describe("JSON profile from ClickRecorder. Uses Stabilized if missing.")
+    private val leftPattern = PatternCursor()
+    private val rightPattern = PatternCursor()
     private val clickPattern get() = ClickPatterns.byName(clickPatternName)
     private val densitySpikes by boolean("DensitySpikes", false) { clickPatternName == "Density" }
         .describe("Weighted spike timing for Density clicks.")
@@ -100,7 +106,7 @@ object AutoClicker : Module("AutoClicker", Category.COMBAT, Category.SubCategory
     init {
         moveValues(clickGroup,
             "SimulateDoubleClicking", "CPS", "HurtTime", "Right", "Left")
-        moveValues(jitterGroup, "Jitter", "ClickPattern", "DensitySpikes")
+        moveValues(jitterGroup, "Jitter", "ClickPattern", "RecordedProfile", "DensitySpikes")
         addValues(listOf(pressedSpikeGroup, unpressedSpikeGroup))
         moveValues(leftInputGroup,
             "RequiresNoInput", "MaxAngleDifference", "Range", "OnlyBlock")
@@ -133,7 +139,14 @@ object AutoClicker : Module("AutoClicker", Category.COMBAT, Category.SubCategory
 
     private var target: EntityLivingBase? = null
 
+    override fun onEnable() {
+        leftDelay = generateNewClickTime(leftClicker)
+        rightDelay = generateNewClickTime(rightClicker)
+    }
+
     override fun onDisable() {
+        leftPattern.next(null)
+        rightPattern.next(null)
         rightLastSwing = 0L
         leftLastSwing = 0L
         rightHeldSince = 0L
@@ -252,6 +265,9 @@ object AutoClicker : Module("AutoClicker", Category.COMBAT, Category.SubCategory
     }
 
     fun generateNewClickTime(clicker: Clicker = leftClicker): Int {
+        val cursor = if (clicker === leftClicker) leftPattern else rightPattern
+        val recorded = if (clickPatternName == "Recorded") RecordedClicks.manager?.find(recordedProfile) else null
+        cursor.next(recorded)?.let { return it }
         val shaped = clicker.nextDelay(clickPattern, cps.first, cps.last)
 
         var jittered = if (jitter) (shaped + RandomUtils.nextInt(-8, 9)) else shaped

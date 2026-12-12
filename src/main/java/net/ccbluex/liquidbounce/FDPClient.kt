@@ -8,6 +8,7 @@ package net.ccbluex.liquidbounce
 import com.formdev.flatlaf.themes.FlatMacLightLaf
 import kotlinx.coroutines.future.future
 import kotlinx.coroutines.launch
+import net.ccbluex.liquidbounce.utils.timing.RecordedClicks
 import net.ccbluex.liquidbounce.config.ConfigSystem
 import net.ccbluex.liquidbounce.event.ClientShutdownEvent
 import net.ccbluex.liquidbounce.event.EventManager
@@ -242,7 +243,9 @@ object FDPClient {
             }
 
             // Load configs
-            loadAllConfigs()
+            runCatching { RecordedClicks.start(FileManager.dir.resolve("click-patterns")) }
+            .onFailure { LOGGER.warn("Could not start the click pattern catalog", it) }
+        loadAllConfigs()
             ClickGUIModule.warmupNextGenClickGui()
 
             // Update client window
@@ -324,6 +327,7 @@ object FDPClient {
     fun stopClient() {
         // Call client shutdown
         eventManager.call(ClientShutdownEvent)
+        runCatching { RecordedClicks.close() }.onFailure { LOGGER.warn("Failed to close recorded clicks", it) }
 
         // Stop all CoroutineScopes
         SharedScopes.stop()

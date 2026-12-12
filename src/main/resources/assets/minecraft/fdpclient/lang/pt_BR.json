@@ -4,6 +4,16 @@
     "Zywl"
   ],
   "translations": {
+    "module.clickRecorder.description": "Grava gráficos de cliques e perfis reutilizáveis de intervalos.",
+    "module.autoCrafter.description": "Planeja ingredientes intermediários e fabrica itens em uma bancada vazia.",
+    "module.movementRecorder.description": "Grava comandos de movimento e os reproduz quando os blocos iniciais coincidem.",
+    "module.fXAA.description": "Suaviza as bordas de alto contraste antes de desenhar a interface.",
+    "module.motionBlur.description": "Mistura quadros consecutivos do mundo e preserva a nitidez da interface.",
+    "module.chunkAnimator.description": "Anima partes do terreno quando aparecem.",
+    "module.skeletonESP.description": "Desenha as articulações dos jogadores e criaturas compatíveis.",
+    "module.glStateDiffDebugger.description": "Compara o estado do OpenGL antes e depois dos efeitos do mundo e registra diferenças.",
+    "module.blockTraceESP.description": "Desenha um caminho curto até uma marcação ou bloco escolhido.",
+    "module.blockMarker.description": "Salva e mostra blocos marcados por mundo, dimensão e perfil.",
     "value.generic.description": "Configura %s.",
     "menu.altManager": "Gerenciador de Autenticação",
     "menu.mods": "Mods",

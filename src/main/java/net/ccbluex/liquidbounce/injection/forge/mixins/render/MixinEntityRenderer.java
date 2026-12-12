@@ -99,12 +99,22 @@ public abstract class MixinEntityRenderer {
         if (ClientUtils.INSTANCE.getProfilerName().equals("hand")) {
             FreeLook.INSTANCE.runWithoutSavingRotations(() -> {
                 FreeLook.INSTANCE.restoreOriginalRotation();
-                EventManager.INSTANCE.call(new Render3DEvent(partialTicks));
-                EventManager.INSTANCE.call(new WorldRenderEvent(partialTicks));
-                FreeLook.INSTANCE.useModifiedRotation();
+                GlStateDiffDebugger.INSTANCE.begin();
+                try {
+                    EventManager.INSTANCE.call(new Render3DEvent(partialTicks));
+                    EventManager.INSTANCE.call(new WorldRenderEvent(partialTicks));
+                } finally {
+                    FreeLook.INSTANCE.useModifiedRotation();
+                    GlStateDiffDebugger.INSTANCE.end();
+                }
                 return null;
             });
         }
+    }
+
+    @Inject(method = "renderWorld", at = @At("RETURN"))
+    private void processWorldFrame(float partialTicks, long finishTimeNano, CallbackInfo ci) {
+        MotionBlur.INSTANCE.render();
     }
 
     @Inject(method = "hurtCameraEffect", at = @At("HEAD"), cancellable = true)

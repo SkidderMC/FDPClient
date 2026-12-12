@@ -83,7 +83,8 @@ class Targets : Element("Target", -46.0, -40.0, 1F, Side(Side.Horizontal.MIDDLE,
             RemixTH(this),
             SlowlyTH(this),
             J3UltimateTH(this),
-            ModernTH(this)
+            ModernTH(this),
+            LiquidGlassTH(this)
         ).toTypedArray()
     }
 

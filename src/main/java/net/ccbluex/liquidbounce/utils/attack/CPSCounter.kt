@@ -19,7 +19,10 @@ object CPSCounter {
      *
      * @param button The clicked button
      */
-    fun registerClick(button: MouseButton) = TIMESTAMP_BUFFERS[button.ordinal].add(runTimeTicks.toLong())
+    fun registerClick(button: MouseButton) {
+        TIMESTAMP_BUFFERS[button.ordinal].add(runTimeTicks.toLong())
+        if (button == MouseButton.LEFT) net.ccbluex.liquidbounce.utils.timing.RecordedClicks.click()
+    }
 
     /**
      * Gets the count of clicks that have occurred in the last 1000ms

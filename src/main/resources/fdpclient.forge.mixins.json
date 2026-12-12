@@ -93,6 +93,7 @@
     "gui.MixinGuiTextField",
     "render.MixinItemRenderer",
     "render.MixinRenderGlobal",
+    "render.MixinChunkRenderContainer",
     "tweaks.MixinEntityFX"
   ]
 }

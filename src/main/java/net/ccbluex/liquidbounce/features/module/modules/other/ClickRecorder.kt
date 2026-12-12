@@ -5,6 +5,7 @@
  */
 package net.ccbluex.liquidbounce.features.module.modules.other
 
+import net.ccbluex.liquidbounce.utils.timing.RecordedClicks
 import net.ccbluex.liquidbounce.event.TickEndEvent
 import net.ccbluex.liquidbounce.event.handler
 import net.ccbluex.liquidbounce.utils.attack.CPSCounter
@@ -15,6 +16,8 @@ import org.lwjgl.opengl.Display
 
 object ClickRecorder : ChartRecorderModule("ClickRecorder") {
 
+    private val saveIntervals by boolean("SaveIntervals", true).describe("Save left-click intervals in a JSON profile.")
+    private val profile by text("Profile", "latest") { saveIntervals }.describe("Use letters, numbers, dashes or underscores.")
     private val recordRightClick by boolean("RecordRightClick", false)
         .describe("Include right clicks in the recorded chart.")
     private val recordMiddleClick by boolean("RecordMiddleClick", false)
@@ -27,6 +30,7 @@ object ClickRecorder : ChartRecorderModule("ClickRecorder") {
     private val middleClicks = mutableListOf<Int>()
 
     override fun onEnable() {
+        if (saveIntervals) RecordedClicks.begin(profile)
         updateRecordInfo(true)
 
         initializeChart(
@@ -66,6 +70,9 @@ object ClickRecorder : ChartRecorderModule("ClickRecorder") {
     }
 
     override fun onDisable() {
+        runCatching { RecordedClicks.finish() }.onFailure {
+            net.ccbluex.liquidbounce.utils.client.ClientUtils.displayChatMessage("Could not save the click profile.")
+        }
         if (!failed) {
             saveChart("clicks")
         }

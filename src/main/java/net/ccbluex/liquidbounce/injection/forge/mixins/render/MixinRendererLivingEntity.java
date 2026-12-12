@@ -251,6 +251,7 @@ public abstract class MixinRendererLivingEntity extends MixinRender {
                 if (!(entity instanceof EntityPlayer) || !((EntityPlayer)entity).isSpectator())
                 {
                     this.renderLayers(entity, f6, f5, partialTicks, f8, f2, f7, 0.0625F);
+                    net.ccbluex.liquidbounce.features.module.modules.visual.SkeletonESP.INSTANCE.draw(entity, this.mainModel);
                 }
             }
 
