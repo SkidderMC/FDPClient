@@ -7,6 +7,7 @@ package net.ccbluex.liquidbounce.features.module.modules.client
 
 import net.ccbluex.liquidbounce.FDPClient.clickGui
 import net.ccbluex.liquidbounce.config.ToggleableValueGroup
+import net.ccbluex.liquidbounce.config.Value
 import net.ccbluex.liquidbounce.event.PacketEvent
 import net.ccbluex.liquidbounce.event.handler
 import net.ccbluex.liquidbounce.features.module.Category
@@ -77,6 +78,8 @@ object ClickGUIModule : Module(
         .describe("Add vertical spacing between modules.")
     val panelsForcedInBoundaries by boolean("PanelsForcedInBoundaries", false)
         .describe("Keep dragged panels inside the screen bounds.")
+    private val showInactiveSettings = boolean("ShowInactiveSettings", false)
+        .describe("Keep the settings of unselected modes visible but greyed out. When off, a mode's settings only appear after you select it.")
 
     val headerColor by boolean("Header Color", true) { style == "Dropdown" }
         .describe("Color the dropdown category headers.")
@@ -169,11 +172,12 @@ object ClickGUIModule : Module(
         .whenUnsupported("Requires NextGen style or failed browser download")
 
     init {
+        Value.inactiveValuesVisible = { showInactiveSettings.get() }
         addValue(snapping)
         group(
             "General",
             "Style", "Scale", "MaxElements", "FadeSpeed",
-            "Scrolls", "SpacedModules", "PanelsForcedInBoundaries"
+            "Scrolls", "SpacedModules", "PanelsForcedInBoundaries", "ShowInactiveSettings"
         )
         group("Colors", "Color", "CustomColor")
         group(

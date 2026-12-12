@@ -327,10 +327,6 @@ internal fun drawInactiveMark(x: Int, y: Int) {
     }
 }
 
-/**
- * Rendering is independent of support: only hidden or excluded values disappear,
- * while unsupported values remain in the layout in a muted, read-only state.
- */
 private fun isElementVisible(element: PanelElement, value: Value<*>): Boolean =
     value.shouldDisplay() && (element !is GroupElement || element.hasVisibleContent())
 

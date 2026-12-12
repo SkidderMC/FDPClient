@@ -293,11 +293,16 @@ sealed class Value<T>(
         set(value)
     }
 
-    /** Values remain displayable when mode-gated; hidden and excluded values stay out of the UI. */
-    fun shouldDisplay() = !excluded && !hidden
+    /** Mode-gated values only stay in the UI while [inactiveValuesVisible] allows it. */
+    fun shouldDisplay() = !excluded && !hidden && (isSupported() || inactiveValuesVisible())
 
     /** Whether current support conditions permit this value to be effective. */
     fun shouldRender() = isSupported() && shouldDisplay()
 
     fun resetValue() = set(default)
+
+    companion object {
+        @JvmStatic
+        var inactiveValuesVisible: () -> Boolean = { false }
+    }
 }

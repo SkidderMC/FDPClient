@@ -12,8 +12,8 @@ import java.awt.Color
  * Reusable bundles of [Value]s that share a support condition.
  *
  * Both group types are [Configurable] containers and serialize their children normally.
- * When a group is unsupported, its children remain visible in the ClickGUI but cannot
- * be changed; hidden and excluded values remain omitted.
+ * When a group is unsupported, its children leave the ClickGUI, or stay greyed out and
+ * read-only while ClickGUI's ShowInactiveSettings is on; hidden and excluded values remain omitted.
  *
  * Example:
  * ```
