@@ -436,7 +436,7 @@ object ModernRotationEngine : MinecraftInstance {
         return if (failTicksElapsed < failTransitionDuration) {
             val previous = previousRotation ?: currentRotation
             val serverRotation = RotationUtils.serverRotation
-            val deltaYaw = (previous.yaw - serverRotation.yaw) * settings.modernFailFactor
+            val deltaYaw = RotationUtils.angleDifference(previous.yaw, serverRotation.yaw) * settings.modernFailFactor
             val deltaPitch = (previous.pitch - serverRotation.pitch) * settings.modernFailFactor
 
             Rotation(
@@ -535,18 +535,20 @@ object ModernRotationEngine : MinecraftInstance {
     private fun track(currentRotation: Rotation, targetRotation: Rotation, settings: RotationSettings): Rotation {
         val player = mc.thePlayer
         val target = RotationUtils.aimTargetEntity as? net.minecraft.entity.EntityLivingBase
-        if (player != null && target != null) {
-            return AimStack.turn(player, target, currentRotation, targetRotation, settings)
+        val turned = if (player != null && target != null) {
+            AimStack.turn(player, target, currentRotation, targetRotation, settings)
+        } else {
+            val eyes = player?.getPositionEyes(1f)
+            val box = target?.entityBoundingBox?.expand(target.collisionBorderSize.toDouble(), target.collisionBorderSize.toDouble(), target.collisionBorderSize.toDouble())
+            TrackAim.step(
+                currentRotation,
+                targetRotation,
+                TrackAim.Subject(target, eyes, box),
+                settings.trackSpeed.toDouble(),
+                settings.trackLargeAngle.toDouble(),
+            )
         }
-        val eyes = player?.getPositionEyes(1f)
-        val box = target?.entityBoundingBox?.expand(target.collisionBorderSize.toDouble(), target.collisionBorderSize.toDouble(), target.collisionBorderSize.toDouble())
-        return TrackAim.step(
-            currentRotation,
-            targetRotation,
-            TrackAim.Subject(target, eyes, box),
-            settings.trackSpeed.toDouble(),
-            settings.trackLargeAngle.toDouble(),
-        )
+        return Rotation(currentRotation.yaw + RotationUtils.angleDifference(turned.yaw, currentRotation.yaw), turned.pitch)
     }
 
     private fun Rotation.towardsLinear(

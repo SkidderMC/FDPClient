@@ -148,7 +148,7 @@ object AimStack {
     }
 
     private fun prime(current: Rotation) {
-        val yaw = current.yaw.toDouble()
+        val yaw = MathHelper.wrapAngleTo180_double(current.yaw.toDouble())
         val pitch = current.pitch.toDouble()
         baseYaw = yaw
         basePitch = pitch

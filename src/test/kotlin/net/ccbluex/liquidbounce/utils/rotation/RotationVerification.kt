@@ -5,6 +5,7 @@
  */
 package net.ccbluex.liquidbounce.utils.rotation
 
+import net.ccbluex.liquidbounce.utils.rotation.math.EntityBounds
 import kotlin.math.abs
 
 object RotationVerification {
@@ -27,6 +28,8 @@ object RotationVerification {
         assertClose(2f, RotationMath.angleDifference(-179f, 179f))
         assertClose(-2f, RotationMath.angleDifference(179f, -179f))
         assertClose(5f, RotationMath.rotationDifference(3f, 4f, 0f, 0f))
+        assertClose(5f, EntityBounds.signedDelta(725.0, 10.0).toFloat())
+        assertClose(-175f, EntityBounds.signedDelta(725.0, -170.0).toFloat())
     }
 
     private fun verifySensitivityQuantization() {

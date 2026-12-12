@@ -11,10 +11,12 @@ import net.ccbluex.liquidbounce.utils.rotation.aim.surfaceBounds
 import net.ccbluex.liquidbounce.utils.rotation.aim.weightedSamples
 import net.ccbluex.liquidbounce.utils.rotation.curve.BrakeLimits
 import net.ccbluex.liquidbounce.utils.rotation.curve.KinematicMouse
+import net.ccbluex.liquidbounce.utils.rotation.curve.MouseSimulator
 import net.ccbluex.liquidbounce.utils.rotation.curve.MouseTrajectory
 import net.ccbluex.liquidbounce.utils.rotation.curve.searchPair
 import net.ccbluex.liquidbounce.utils.rotation.curve.simulateTrajectory
 import net.ccbluex.liquidbounce.utils.rotation.curve.unwrapAngles
+import net.ccbluex.liquidbounce.utils.rotation.math.EntityBounds
 import net.ccbluex.liquidbounce.utils.rotation.math.Vec2
 import net.ccbluex.liquidbounce.utils.rotation.math.YawSpan
 import net.ccbluex.liquidbounce.utils.rotation.math.SampleWindow
@@ -25,6 +27,7 @@ import net.ccbluex.liquidbounce.utils.rotation.math.diskCandidates
 import net.ccbluex.liquidbounce.utils.rotation.math.quantizeDelta
 import net.ccbluex.liquidbounce.utils.rotation.math.traceBox
 import net.minecraft.util.AxisAlignedBB
+import net.minecraft.util.MathHelper
 import net.minecraft.util.Vec3
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -122,5 +125,36 @@ class TrackAimMathTest {
     fun `parameter search returns one of the offered speeds`() {
         val found = searchPair(listOf(0.0, 4.0, 8.0), listOf(1.0, 4.0), listOf(0.0))
         assertTrue(found.first == 1.0 || found.first == 4.0)
+    }
+
+    @Test
+    fun `yaw distance ignores whole turns of winding`() {
+        assertEquals(5.0, YawSpan.shortest(725.0, 10.0), 1e-9)
+        assertEquals(5.0, EntityBounds.signedDelta(725.0, 10.0), 1e-9)
+        assertEquals(-175.0, EntityBounds.signedDelta(725.0, -170.0), 1e-9)
+        assertEquals(10.0, EntityBounds.signedDelta(-560.0, 170.0), 1e-9)
+    }
+
+    @Test
+    fun `signed yaw delta lands on the target for any winding`() {
+        var from = -1080.0
+        while (from <= 1080.0) {
+            var to = -179.0
+            while (to <= 179.0) {
+                val delta = EntityBounds.signedDelta(from, to)
+                assertTrue(abs(delta) <= 180.0)
+                assertEquals(0.0, MathHelper.wrapAngleTo180_double(from + delta - to), 1e-6)
+                to += 17.0
+            }
+            from += 7.5
+        }
+    }
+
+    @Test
+    fun `primed mouse takes the short way from a wound yaw`() {
+        val mouse = MouseSimulator()
+        mouse.setAcceleration(700.0, false)
+        val delta = mouse.tick({ EntityBounds.signedDelta(725.0, 10.0) }, { 0.0 }, 0.0, 3) { _, _, _ -> }
+        assertEquals(5.0, delta.base.x * 0.15, 1e-6)
     }
 }

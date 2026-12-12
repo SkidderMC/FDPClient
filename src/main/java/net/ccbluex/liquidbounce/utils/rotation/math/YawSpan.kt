@@ -37,7 +37,7 @@ object YawSpan {
     }
 
     fun shortest(first: Double, second: Double): Double {
-        val delta = abs(first - second)
+        val delta = abs(first - second) % 360.0
         return min(delta, 360.0 - delta)
     }
 
