@@ -78,9 +78,6 @@ private val VELOCITY_MODES = arrayOf(
  */
 object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBAT_RAGE) {
 
-    /**
-     * OPTIONS
-     */
     private val antiCheatValue = choices(
         "AntiCheat", arrayOf("Auto", "All", "NCP", "AAC", "Grim", "Vulcan", "Watchdog", "Verus", "Matrix", "Intave", "Spartan", "Polar"), "Auto"
     ).onChanged { refreshModeChoices(force = true) }
@@ -91,11 +88,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         .describe("Knockback method. Legacy modes outside the selected profile are not presented as bypasses.")
     private val mode by modeValue
 
-    /**
-     * Single entry point for the Watchdog mode. Every option gate and handler asks this instead of
-     * comparing the mode string itself, so the mode cannot be half-applied by a comparison that was
-     * missed somewhere.
-     */
     private val isWatchdogMode
         get() = mode.equals("Watchdog", true)
 
@@ -194,12 +186,7 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     // Memory leak fix: Limit maximum packet queue size
     private const val MAX_PACKET_QUEUE = 100
 
-    // Watchdog: upper bound of the held backlog. The hold now also carries the entity packets that
-    // Grim latency-compensates with transactions (S14/S18/S1C), so the same generous ceiling
-    // BlinkUtils uses applies instead of a small transaction-only cap.
     private const val MAX_WATCHDOG_HELD_PACKETS = 8192
-
-    // Watchdog: how long a jump-reset opportunity is kept before it is dropped.
 
     // IntaveReduce
     private val reduceFactor by float("Factor", 0.6f, 0.6f..1f) { mode == "IntaveReduce" }
@@ -263,8 +250,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     private val simplePingScaleAmount by float("SimplePingScaleAmount", 0.25f, 0f..1f) { mode == "Simple" && simplePingScale }
         .describe("How strongly latency relaxes the reduction (0 = off, 1 = full).")
 
-    // TODO: Could this be useful in other modes? (Jump?)
-    // Limits
     private val limitMaxMotionValue = boolean("LimitMaxMotion", false) { mode == "Simple" }
         .describe("Cap maximum knockback motion in Simple mode.")
     private val maxXZMotion by float("MaxXZMotion", 0.4f, 0f..1.9f) { limitMaxMotionValue.isActive() }
@@ -292,7 +277,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     private val via by boolean("Via", true) { mode == "GrimVertical" && (grimVerticalMode == "Vertical" || grimVerticalMode == "Reduce") }
         .describe("Send the attack before the swing animation.")
 
-
     //0.00075 is added silently
 
     // Vanilla XZ limits
@@ -315,10 +299,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     private val swingMode by choices("SwingMode", arrayOf("Off", "Normal", "Packet"), "Normal") { mode == "Click" }
         .describe("How to swing when clicking in Click mode.")
 
-    // Watchdog
-    // Jump reset uses the Intave velocity jump reset: on hurtTime == 9 (the tick after the hit),
-    // alternate hits and press jump when on the ground and sprinting, letting vanilla's own jump
-    // segment apply the motion with the correct packet order and sprint boost.
     private val watchdogJumpReset by boolean("WatchdogJumpReset", true) { isWatchdogMode }
         .describe("Jump at hurtTime 9 while grounded and sprinting, like the Intave velocity jump reset.")
     private val watchdogJumpChance by int("WatchdogJumpChance", 100, 0..100, "%") { isWatchdogMode }
@@ -370,8 +350,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         isWatchdogMode && watchdogAttackReduce
     }
         .describe("Reach used to find a target for the knockback-cutting attacks; clamped to the survival reach so the server accepts it.")
-    // Mirrors the Click mode option the user compared this to: while blocking (or while an aura
-    // reports a block status) the extra attacks are skipped, while everything else keeps working.
     private val watchdogIgnoreBlock by boolean("WatchdogIgnoreBlock", false) { isWatchdogMode }
         .describe("Skip the knockback-cutting attacks while you are blocking.")
 
@@ -383,8 +361,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     private val tickGroup = Configurable("Tick")
     private val grimGroup = Configurable("Grim")
     private val miscGroup = Configurable("Misc")
-    // Named after the mode it belongs to. A leaf and its container may share a name here:
-    // findDeep resolves the mode value first, and the ClickGUI addresses groups by object.
     private val watchdogVelocityGroup = Configurable("Watchdog")
 
     init {
@@ -448,9 +424,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             grimGroup, miscGroup, watchdogVelocityGroup,
         ))
     }
-    /**
-     * VALUES
-     */
     private val velocityTimer = MSTimer()
     private var hasReceivedVelocity = false
 
@@ -511,11 +484,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     // Pause On Explosion
     private var pauseTicks = 0
 
-    // Watchdog
-    // Packets withheld from the client until the knockback is allowed to land. The receive path is
-    // fed by the network thread while the tick handler runs on the main thread, so the backlog is
-    // guarded by [watchdogHeldLock]: without it a hit that is added while a release snapshots the
-    // list can be applied twice, or be dropped out of a hold that has already been closed.
     private val watchdogHeldPackets = mutableListOf<Packet<*>>()
     private val watchdogHeldLock = Any()
 
@@ -525,18 +493,8 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     @Volatile
     private var watchdogReleasing = false
 
-    /**
-     * Set from the network thread when a packet arrives that makes the withheld knockback stale: a
-     * server correction/teleport, a respawn, a death or a queue overflow. The tick handler drops the
-     * backlog instead of replaying a knockback at a tick the server never simulated it for, which is
-     * exactly what turned a delayed hit into a Simulation/GroundSpoof flag.
-     */
     @Volatile
     private var watchdogAbortRequested = false
-
-
-    @Volatile
-    private var watchdogJumpCounter = 0
 
     @Volatile
     private var watchdogHeldEntityId = -1
@@ -553,9 +511,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     private var watchdogAttackCycle = false
     private var watchdogAttacksLeft = 0
 
-    // The client tick an attack was already sent for. A boolean reset in the tick handler is not
-    // enough: vanilla handles clicks before GameTickEvent, so a click in this tick would be split
-    // from the release swing by the reset and produce two C02 packets for one tick.
     private var watchdogAttackedTick = -1
 
     override val tag
@@ -592,10 +547,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         minemenTicks = 0
         minemenLastCancel = false
         minemenCanCancel = false
-        // Never leave the knockback sitting in our queue: a disabled module must not silently eat it.
-        // Replaying on the main thread is also what keeps the packet out of PacketUtils' deferred
-        // queue, whose later PacketEvent would otherwise let the receive path hold it after it has
-        // already been applied.
         flushWatchdogHeldPackets()
         resetWatchdogVelocity()
         val shouldUnblink = delayedBlinkActive
@@ -606,6 +557,17 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             BlinkUtils.unblink()
         }
         reset()
+    }
+
+    private fun isWatchdogJumpResetWindow(player: net.minecraft.client.entity.EntityPlayerSP): Boolean {
+        if (!isWatchdogMode || !watchdogJumpReset) return false
+        return mc.currentScreen == null && player.hurtTime == 9
+    }
+
+    private fun isWatchdogJumpEligible(player: net.minecraft.client.entity.EntityPlayerSP): Boolean {
+        if (!player.onGround || !player.isSprinting) return false
+        if (watchdogJumpChance >= 100) return true
+        return watchdogJumpChance > 0 && nextInt(1, 101) <= watchdogJumpChance
     }
 
     val onUpdate = handler<UpdateEvent> {
@@ -635,15 +597,8 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             return@handler
         }
 
-        // Watchdog jump reset, ported from the Intave velocity jump reset: hurtTime == 9, a one-hit
-        // cooldown, grounded + sprinting, then press jump so vanilla's own jump runs this tick.
-        if (isWatchdogMode && watchdogJumpReset && mc.currentScreen == null && thePlayer.hurtTime == 9) {
-            if (++watchdogJumpCounter % 2 == 0 && thePlayer.onGround && thePlayer.isSprinting
-                && (watchdogJumpChance >= 100 || (watchdogJumpChance > 0 && nextInt(1, 101) <= watchdogJumpChance))
-            ) {
-                mc.gameSettings.keyBindJump.pressed = true
-                watchdogJumpCounter = 0
-            }
+        if (isWatchdogJumpResetWindow(thePlayer) && isWatchdogJumpEligible(thePlayer)) {
+            mc.gameSettings.keyBindJump.pressed = true
         }
 
         when (mode.lowercase()) {
@@ -921,7 +876,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
                                 sendPacket(C02PacketUseEntity(mc.theWorld.getEntityByID(entity), C02PacketUseEntity.Action.ATTACK))
                             }
 
-
                             if (smartVelo && thePlayer.onGround) {
                                 thePlayer.motionX *= motionXZ
                                 thePlayer.motionZ *= motionXZ
@@ -943,8 +897,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             }
 
             "grim" -> {
-                // A setback means the server rejected recent movement assumptions. Stop reducing
-                // immediately instead of compounding the mismatch with transaction cancellation.
                 if (hasReceivedVelocity && isInsideGrimSetbackCooldown()) {
                     hasReceivedVelocity = false
                 }
@@ -1036,8 +988,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
 
         mc.theWorld ?: return@handler
 
-        // Split into two guards on purpose: the combined condition trips detekt's Complexity rule
-        // without being any easier to read. Both guards keep the original short-circuit order.
         if (mode != "Click" || thePlayer.hurtTime != hurtTimeToClick) {
             return@handler
         }
@@ -1126,11 +1076,9 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         return true
     }
 
-
     val onWatchdogPacket = handler<PacketEvent>(priority = 3) { event ->
         val thePlayer = mc.thePlayer ?: return@handler
 
-        
         if (!isWatchdogMode || !handleEvents()) {
             return@handler
         }
@@ -1139,8 +1087,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             return@handler
         }
 
-        // A packet re-delivered by PacketUtils has already been processed: starting a hold here
-        // would withhold only its event, while the knockback itself is already on the player.
         if (PacketUtils.processingScheduledPacket) {
             return@handler
         }
@@ -1148,7 +1094,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         val packet = event.packet
 
         if (watchdogHolding) {
-       
             if (watchdogInvalidatesHold(packet)) {
                 synchronized(watchdogHeldLock) {
                     watchdogAbortRequested = true
@@ -1157,10 +1102,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
                 return@handler
             }
 
-            // A second knockback while a hold is open joins the backlog like Rise's GrimReduce:
-            // both velocities are replayed in arrival order with their transactions. Dropping the
-            // open hold instead would acknowledge its transaction while never applying its
-            // knockback - a guaranteed AntiKB flag on the hit that was held.
             val ownVelocity = packet is S12PacketEntityVelocity && packet.entityID == watchdogHeldEntityId
 
             if (!ownVelocity && !watchdogHoldsPacket(packet)) {
@@ -1172,7 +1113,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
                     return@handler
                 }
 
-                // A flooding server must not turn the hold into a multi-second packet stall.
                 if (watchdogHeldPackets.size >= MAX_WATCHDOG_HELD_PACKETS) {
                     watchdogAbortRequested = true
                     return@handler
@@ -1188,9 +1128,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
                     return@handler
                 }
 
-                // The hold and its first knockback become visible together, so a tick release can
-                // never close an empty hold and leave this knockback behind as the backlog of the
-                // next, unrelated hit.
                 watchdogHolding = true
                 watchdogHeldPackets += packet
             }
@@ -1221,10 +1158,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         }
 
         if (shouldBlockLegacyVelocity(thePlayer)) {
-            // A guard such as OnlyGround or RespectSetbacks turned the mode off for this tick. The
-            // tick handler checks the same guard and releases a Watchdog hold there, on the main
-            // thread; replaying from this handler would be a network-thread release and would force
-            // the backlog through the deferred path that applies packets before their events.
             return@handler
         }
 
@@ -1273,11 +1206,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             }
 
             when (mode.lowercase()) {
-                // Only a knockback that is actually delivered reaches this handler: [onWatchdogPacket]
-                // runs first and cancels a hit that is going to be withheld. A hit that was not
-                // withheld still opens the hit cycle, but the tick handler starts it: the reaction
-                // swing and the jump reset have to run on the client thread, and vanilla applies
-                // this motion on its next scheduled task anyway.
                 "simple" -> handleVelocity(event)
 
                 "aac", "reverse", "smoothreverse", "aaczero", "ghostblock", "intavereduce" -> hasReceivedVelocity = true
@@ -1666,16 +1594,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         }
     }
 
-    /**
-     * Watchdog - delay accounting.
-     *
-     * Only counts the ticks a hold has been open. The release itself is decided and executed at the
-     * head of the frame in [onWatchdogFrame]: doing it inside this tick event put the held
-     * transaction responses (C0F) behind the tick's own attack/use packets, which is what Grimm's
-     * Post check reads as "animation v1.8" (an action packet between the last tick packet and the
-     * transaction response). The frame handler runs before the tick starts, which is where vanilla
-     * processes the packet burst and answers the transaction sandwich as well.
-     */
     val onWatchdogTick = handler<GameTickEvent> {
         val player = mc.thePlayer ?: return@handler
 
@@ -1687,7 +1605,7 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
 
         if (!handleEvents() || player.isDead) {
             val hasBacklog = synchronized(watchdogHeldLock) { watchdogHeldPackets.isNotEmpty() }
-            if (!player.isDead && (watchdogHolding || hasBacklog || watchdogAbortRequested)) {
+            if (hasPendingWatchdogHold(player.isDead, hasBacklog)) {
                 handBackWatchdogHoldNow()
             } else {
                 resetWatchdogVelocity()
@@ -1702,25 +1620,18 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             watchdogAirTicks = 0
         }
 
-        // The knockback-cutting budget is spent on the tick, not on the player's own click: it has
-        // to fire inside the hurt-time window on its own, otherwise a hit that is not clicked back
-        // never spends a single attack.
         handleWatchdogAttackReduce(player)
     }
-
 
     val onWatchdogFrame = handler<GameLoopEvent>(priority = 1) {
         val player = mc.thePlayer ?: return@handler
 
         val hasBacklog = synchronized(watchdogHeldLock) { watchdogHeldPackets.isNotEmpty() }
-        if (!isWatchdogMode || (!watchdogHolding && !hasBacklog && !watchdogAbortRequested)) {
+        if (shouldSkipWatchdogFrame(hasBacklog)) {
             return@handler
         }
 
         if (watchdogAbortRequested) {
-            // The held packets are handed back as one ordered burst, never dropped: a
-            // correction/respawn/death or overflow ends the hold, but the transaction
-            // responses in the backlog must travel with the knockback they belong to.
             handBackWatchdogHoldNow()
             return@handler
         }
@@ -1731,9 +1642,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         }
 
         if (isInsideSetbackGrace() || shouldBlockLegacyVelocity(player)) {
-            // A server correction, or a guard such as OnlyGround, OnlyCombat or noFire turned the
-            // mode off for this hit. Hand the unmodified knockback back instead of silently eating
-            // it - the guard says "do not manipulate", not "cancel".
             handBackWatchdogHold()
             return@handler
         }
@@ -1744,17 +1652,12 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         val airExpired = tillGround && (watchdogAirTicks + 1) >= watchdogMaxAirDelayTicks.coerceAtLeast(1)
 
         when {
-            groundedNow || windowReached -> releaseWatchdogVelocity(player)
+            groundedNow || windowReached -> releaseWatchdogVelocity()
 
-            // An airborne hold that ran past the air allowance is replayed in order instead of held
-            // longer, matching Rise's GrimReduce tR > 25 flush.
             airExpired -> handBackWatchdogHold()
         }
     }
 
-    /**
-     * Tick Event (Abuse Timer Balance)
-     */
     val onTick = handler<GameTickEvent> {
         val player = mc.thePlayer ?: return@handler
 
@@ -1796,18 +1699,12 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         }
     }
 
-    /**
-     * Delay Mode
-     */
     val onDelayPacket = handler<PacketEvent> { event ->
         val packet = event.packet
 
         if (event.isCancelled)
             return@handler
 
-        // A packet re-delivered by PacketUtils has already been held and processed: cancelling it
-        // again would queue it anew on every replay (the same knockback re-applied every
-        // SpoofDelay ms and its confirm-transaction re-answered every pass).
         if (PacketUtils.processingScheduledPacket)
             return@handler
 
@@ -1837,9 +1734,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         }
     }
 
-    /**
-     * Reset on world change
-     */
     val onWorld = handler<WorldEvent> {
         packets.clear()
         val shouldUnblink = delayedBlinkActive
@@ -1848,9 +1742,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         delayedVelocityTick = -1
         sideStrafePos = null
         grimC07GotVelocity = false
-        // A held knockback belongs to the world that was just left. Replaying it into the new
-        // world would apply stale motion and, on the deferred path, would hand Velocity a packet
-        // whose event can start a second hold for the same hit.
         resetWatchdogVelocity()
         if (shouldUnblink && BlinkUtils.isBlinking) {
             BlinkUtils.unblink()
@@ -1880,6 +1771,18 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         sendPacketsByOrder(true)
 
         packets.clear()
+    }
+
+    private fun hasPendingWatchdogHold(dead: Boolean, hasBacklog: Boolean): Boolean {
+        if (dead) return false
+        if (watchdogHolding || hasBacklog) return true
+        return watchdogAbortRequested
+    }
+
+    private fun shouldSkipWatchdogFrame(hasBacklog: Boolean): Boolean {
+        if (!isWatchdogMode) return true
+        if (watchdogHolding || hasBacklog) return false
+        return !watchdogAbortRequested
     }
 
     private fun shouldBlockLegacyVelocity(player: net.minecraft.client.entity.EntityPlayerSP): Boolean {
@@ -1963,7 +1866,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         }
     }
 
- 
     private fun watchdogHoldsPacket(packet: Packet<*>): Boolean = when (packet) {
         is S32PacketConfirmTransaction,
         is S14PacketEntity,
@@ -1972,13 +1874,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         else -> false
     }
 
-    /**
-     * Packets that make the withheld knockback stale: the server moved the player on its own, so a
-     * delayed motion set can no longer be attributed to the hit that is being held.
-     *
-     * An explosion is NOT listed here: Rise's GrimReduce leaves S27 alone (it is applied at once,
-     * its own transaction sandwich is held through its S32), so the hold simply continues.
-     */
     private fun watchdogInvalidatesHold(packet: Packet<*>): Boolean = when (packet) {
         is S08PacketPlayerPosLook -> true
         is S07PacketRespawn -> true
@@ -1986,44 +1881,27 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         else -> false
     }
 
-    /**
-     * Decides whether this hit is withheld. The delay roll happens exactly once per hit, so the
-     * knockback is never kept without a release plan.
-     */
     private fun beginWatchdogHold(packet: S12PacketEntityVelocity, player: net.minecraft.client.entity.EntityPlayerSP): Boolean {
         if (!watchdogDelay || watchdogDelayChance <= 0) {
             return false
         }
 
-        // An invalidated hold still has a backlog waiting for its replay at the head of the next
-        // frame (a correction closes the hold immediately so later packets keep their vanilla
-        // order). Opening a second hold now would mix the fresh knockback into that old backlog.
         if (watchdogAbortRequested) {
             return false
         }
 
-        // Movement guards such as OnlyGround, OnlyCombat, noFire and the setback grace must stop the
-        // hold from ever opening. Checking them here as well as in the packet handler means the
-        // module never cancels a knockback it is not allowed to manipulate on this tick.
         if (shouldBlockLegacyVelocity(player)) {
             return false
         }
 
-        // PauseOnExplosion means "velocity handling is paused": a hold opened during that window
-        // would bypass the pause and delay a knockback that is meant to land untouched.
         if (pauseTicks > 0) {
             return false
         }
 
-        // World join and respawn traffic is not worth delaying, and the reference implementation
-        // waits for the player to exist for a while before it manipulates the knockback at all.
         if (player.ticksExisted < 20) {
             return false
         }
 
-        // Ridden and fluid motion belongs to another simulator: a withheld knockback would be
-        // replayed on top of a state the server derives from the vehicle or the fluid, so leave
-        // those hits alone instead of injecting motion nobody can explain.
         if (player.ridingEntity != null || player.isInLiquid || player.isInWeb) {
             return false
         }
@@ -2032,29 +1910,21 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             return false
         }
 
-        // Apply the direction override before the packet is withheld: the release replays the
-        // packet directly, so the normal packet handler that used to call this never sees it.
         applyDirectionOverride(packet)
 
         watchdogHoldTicks = 0
-        // The air window belongs to this hit: a player who was already airborne when the knockback
-        // arrived must still get the full allowance, otherwise the hold would end immediately.
         watchdogAirTicks = 0
         watchdogDelayActive = true
-
         watchdogDelayTicks = if (watchdogDelayMode == "DelayTillGround") {
             0
         } else {
             randomBetween(watchdogDelayMin, watchdogDelayMax).coerceIn(1, 20)
         }
-        // Only the player's own knockback is ever queued, so the backlog starts clean per hold.
         watchdogHeldEntityId = player.entityId
-        // A stale abort flag from the previous hit must not cancel this one before it starts.
         watchdogAbortRequested = false
         return true
     }
 
-    /** Hands the withheld backlog back without starting the hit cycle (jump reset / reaction swing). */
     private fun handBackWatchdogHold() {
         watchdogDelayActive = false
         watchdogAbortRequested = false
@@ -2067,16 +1937,10 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         flushWatchdogHeldPackets()
     }
 
-    /** Hands the withheld backlog back to the client. */
-    private fun releaseWatchdogVelocity(player: net.minecraft.client.entity.EntityPlayerSP) {
+    private fun releaseWatchdogVelocity() {
         watchdogDelayActive = false
         watchdogAbortRequested = false
 
-        // The replay goes through vanilla's scheduled-task queue, like every received packet does:
-        // the queue is FIFO, so this backlog can never overtake an older packet (or its transaction
-        // response) that the network thread handed to the main thread before the release. The task
-        // runs in the same frame, before runTick, so the C0F still leaves ahead of this tick's
-        // input/combat packets (Post check) and the tick's movement still consumes the knockback.
         flushWatchdogHeldPacketsQueued()
     }
 
@@ -2090,19 +1954,12 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         backlog
     }
 
-    /**
-     * Replays the backlog immediately on the calling (main) thread, ahead of the vanilla scheduler.
-     * Only safe when no older vanilla packet task is still waiting in the scheduler for this frame;
-     * used for corrections (see [handBackWatchdogHoldNow]) and for disabling the module.
-     */
     private fun flushWatchdogHeldPackets() {
         val pending = takeWatchdogHold()
         if (pending.isEmpty()) {
             return
         }
 
-        // Keep the gate up for the whole replay so a packet arriving while the backlog is being
-        // delivered is processed normally instead of being held a second time.
         watchdogReleasing = true
         try {
             PacketUtils.handlePackets(pending)
@@ -2111,14 +1968,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         }
     }
 
-    /**
-     * Replays the backlog through vanilla's scheduled-task queue (FIFO with every other received
-     * packet task of this frame) and runs [after] once the backlog has been delivered.
-     *
-     * A direct replay here used to send C0F for the oldest withheld transaction while an even older
-     * packet was still waiting in the scheduler: Grim's TransactionOrder check saw the skipped
-     * transaction ("skipped=1") and flagged on every release.
-     */
     private fun flushWatchdogHeldPacketsQueued(after: () -> Unit = {}) {
         val pending = takeWatchdogHold()
         val task = Runnable {
@@ -2133,7 +1982,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             after()
         }
 
-        
         val minecraft = mc as? IMixinMinecraft
         if (minecraft != null) {
             minecraft.liquidBounceEnqueueScheduledTask(task)
@@ -2141,7 +1989,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             task.run()
         }
     }
-
 
     private fun resetWatchdogVelocity() {
         synchronized(watchdogHeldLock) {
@@ -2154,21 +2001,14 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         watchdogDelayActive = false
         watchdogDelayTicks = 0
         watchdogAbortRequested = false
-        watchdogJumpCounter = 0
         watchdogLastHurtTime = 0
         watchdogAttackCycle = false
         watchdogAttacksLeft = 0
         watchdogAttackedTick = -1
     }
 
-    /**
-     * Knockback-cutting attacks. The attack budget is rolled once per hit and then spent across the
-     * hurt-time window, at most one attack per tick, so no two attack packets share a tick.
-     */
     private fun handleWatchdogAttackReduce(player: net.minecraft.client.entity.EntityPlayerSP) {
         if (!watchdogAttackReduce) {
-            // Drop the cycle too, so turning the feature back on cannot resume a budget that was
-            // rolled for an earlier hit and already looks spent.
             watchdogAttackCycle = false
             watchdogAttacksLeft = 0
             watchdogLastHurtTime = 0
@@ -2179,20 +2019,15 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             return
         }
 
-        // The budget is spent from the tick handler now, so a container must never eat an attack.
         if (mc.currentScreen != null) {
             return
         }
 
-        // Mirrors the Click mode option: while blocking the extra attacks are skipped, while the
-        // held knockback keeps flowing normally.
         if (watchdogIgnoreBlock && isBlockingNow()) {
             return
         }
 
         val hurtTime = player.hurtTime
-        // A new hit cycle is a rising edge of hurtTime, and also anything that arrives after the
-        // window drained completely: a second, smaller hit can otherwise land on a spent budget.
         val newCycle = !watchdogAttackCycle || hurtTime > watchdogLastHurtTime || watchdogLastHurtTime <= 0
         watchdogLastHurtTime = hurtTime
 
@@ -2219,13 +2054,8 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
 
         val target = findWatchdogTarget(watchdogAttackRange) ?: return
 
-        // Mark the tick before sending the attack: attackEntityWithModifiedSprint fires an
-        // AttackEvent synchronously, and without this guard this handler would re-enter itself and
-        // keep attacking until the stack overflows (the budget is only decremented after the call).
         watchdogAttackedTick = player.ticksExisted
 
-        // The attack only cuts knockback when it slows the player down, which is what sprinting
-        // attacks do, so keep the sprint handling identical to a normal hit.
         player.attackEntityWithModifiedSprint(target, true) { player.swingItem() }
         watchdogAttacksLeft--
     }
@@ -2293,8 +2123,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         if (!force && fingerprint == lastProfileFingerprint) return
         lastProfileFingerprint = fingerprint
 
-        // The advisor falls back to the full list on its own, but an empty result must never reach
-        // the mode value: it would leave no selectable mode and `first()` below would throw.
         val available = AnticheatModeAdvisor.filteredModes("Velocity", antiCheat, observed, VELOCITY_MODES)
             .takeIf { it.isNotEmpty() } ?: VELOCITY_MODES.copyOf()
         modeValue.updateValues(available)
@@ -2567,7 +2395,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
                 mc.thePlayer.motionY = motionY * vertical
             }
         } else if (packet is S27PacketExplosion) {
-            // Don't cancel explosions, modify them, they could change blocks in the world
             if (horizontal == 0f && vertical == 0f) {
                 packet.field_149152_f = 0f
                 packet.field_149153_g = 0f
@@ -2576,8 +2403,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
                 return
             }
 
-            // Unlike with S12PacketEntityVelocity explosion packet motions get added to player motion, doesn't replace it
-            // Velocity might behave a bit differently, especially LimitMaxMotion
             packet.field_149152_f *= horizontal // motionX
             packet.field_149153_g *= vertical // motionY
             packet.field_149159_h *= horizontal // motionZ
