@@ -5,6 +5,7 @@
  */
 package net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.nextgen
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonNull
 import net.ccbluex.liquidbounce.event.ClientChange
@@ -18,6 +19,7 @@ import net.ccbluex.liquidbounce.event.handler
 import net.ccbluex.liquidbounce.file.gson.GsonProfiles
 import net.ccbluex.liquidbounce.handler.combat.CombatManager
 import net.ccbluex.liquidbounce.utils.client.ClientUtils.LOGGER
+import net.ccbluex.liquidbounce.utils.performance.PerformanceChartReplay
 import net.ccbluex.liquidbounce.utils.performance.PerformanceMonitor
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.ScaledResolution
@@ -48,6 +50,7 @@ object UiEventSocket : Listenable {
     private var serverSocket: ServerSocket? = null
     private var acceptThread: Thread? = null
     private var updateCounter = 0
+    private val performanceReplay = PerformanceChartReplay()
     private var lastInventoryHash = 0
     private var lastBlockCounterHash = 0
     private var lastTargetId: Int? = null
@@ -62,6 +65,8 @@ object UiEventSocket : Listenable {
 
     val onWorld = handler<WorldEvent>(always = true) { event ->
         updateCounter = 0
+        performanceReplay.clear()
+        publishForBundledHud("performanceHistory") { performanceReplay.toHudEvent(System.nanoTime()) }
         lastInventoryHash = 0
         lastBlockCounterHash = 0
         lastTargetId = null
@@ -72,6 +77,17 @@ object UiEventSocket : Listenable {
     val onShutdown = handler<ClientShutdownEvent>(always = true) { stop() }
 
     val onUpdate = handler<UpdateEvent>(always = true) {
+        // The editor and the HUD use separate browser instances. Keep samples through the handoff,
+        // including ticks where neither browser is connected.
+        if (Minecraft.getMinecraft().theWorld != null && PerformanceMonitor.enabled) {
+            val now = System.nanoTime()
+            if (performanceReplay.record(now, Minecraft.getDebugFPS(), PerformanceMonitor.freshFrameTimeMs)) {
+                publishForBundledHud("performanceHistory") { performanceReplay.toHudEvent(now) }
+            }
+        } else if (performanceReplay.hasSamples) {
+            performanceReplay.clear()
+            publishForBundledHud("performanceHistory") { performanceReplay.toHudEvent(System.nanoTime()) }
+        }
         if (clients.isEmpty()) return@handler
 
         val scaleFactor = ScaledResolution(Minecraft.getMinecraft()).scaleFactor
@@ -175,17 +191,22 @@ object UiEventSocket : Listenable {
 
     /** Toast text is for the bundled HUD origin, not every subscriber on loopback. */
     fun publishHudNotification(title: String, message: String, severity: String) {
+        publishForBundledHud("notification") {
+            JsonObject().apply {
+                addProperty("title", title)
+                addProperty("message", message)
+                addProperty("severity", severity)
+            }
+        }
+    }
+
+    private fun publishForBundledHud(name: String, event: () -> JsonObject) {
         val port = NextGenClickGuiServer.port
         if (port <= 0 || clients.isEmpty()) return
         val origin = "http://localhost:$port"
         val subscribers = clients.filter { it.origin == origin }
         if (subscribers.isEmpty()) return
-        val event = JsonObject().apply {
-            addProperty("title", title)
-            addProperty("message", message)
-            addProperty("severity", severity)
-        }
-        val payload = eventMessage("notification", event)
+        val payload = eventMessage(name, event())
         subscribers.forEach { it.offer(payload) }
     }
 
@@ -436,4 +457,16 @@ object UiEventSocket : Listenable {
             }
         }
     }
+}
+
+private fun PerformanceChartReplay.toHudEvent(now: Long): JsonObject = JsonObject().apply {
+    add("samples", JsonArray().apply {
+        for (sample in snapshot(now)) {
+            add(JsonObject().apply {
+                addProperty("ageMs", sample.ageMs)
+                addProperty("fps", sample.fps)
+                sample.frameTimeMs?.let { addProperty("frameTimeMs", it) }
+            })
+        }
+    })
 }

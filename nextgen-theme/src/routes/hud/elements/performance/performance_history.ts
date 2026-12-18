@@ -43,6 +43,47 @@ export function recordSample(
     return [...history.filter((previous) => previous.second > second - HISTORY_SECONDS && previous.second < second), sample];
 }
 
+/**
+ * Rebase the authoritative local producer's snapshot to this page's monotonic clock.
+ * The snapshot replaces the existing series; it is not a burst of new measurements.
+ */
+export function replayHistory(history: unknown, now: number): PerformanceSample[] {
+    if (!Array.isArray(history) || !Number.isFinite(now) || now < 0) return [];
+
+    const valid: {ageMs: number; fps: number; frameTimeMs: number | null}[] = [];
+    for (const entry of history) {
+        if (!entry || typeof entry !== "object") continue;
+        const {ageMs, fps, frameTimeMs} = entry as Record<string, unknown>;
+        if (typeof ageMs !== "number" || !Number.isFinite(ageMs)
+            || ageMs < 0 || ageMs >= HISTORY_SECONDS * SAMPLE_INTERVAL_MS) continue;
+
+        const normalizedFPS = normalize(fps, true);
+        if (normalizedFPS !== null) {
+            valid.push({ageMs, fps: normalizedFPS, frameTimeMs: normalize(frameTimeMs, false)});
+        }
+    }
+    if (valid.length === 0) return [];
+
+    const youngest = valid.reduce((age, entry) => Math.min(age, entry.ageMs), Infinity);
+    const viewSecond = toSecond(now);
+    const newestSecond = viewSecond - toSecond(youngest);
+    const firstSecond = viewSecond - HISTORY_SECONDS + 1;
+    const bySecond = new Map<number, PerformanceSample>();
+
+    for (const entry of valid) {
+        const receivedAt = now - entry.ageMs; // Valid historical points can predate this page's clock origin.
+        // Space points from the newest sample at the producer's nominal cadence, not from browser wall clock.
+        // Rounding adjacent time differences avoids merging separate seconds because of small tick jitter.
+        const secondsBehind = Math.round((entry.ageMs - youngest) / SAMPLE_INTERVAL_MS);
+        const second = Math.max(firstSecond, newestSecond - secondsBehind);
+        const previous = bySecond.get(second);
+        if (previous && previous.receivedAt > receivedAt) continue;
+        bySecond.set(second, {second, receivedAt, fps: entry.fps, frameTimeMs: entry.frameTimeMs});
+    }
+
+    return [...bySecond.values()].sort((a, b) => a.second - b.second);
+}
+
 function graphCeiling(max: number, metric: PerformanceMetric): number {
     const floor = metric === "fps" ? 30 : 20;
     const step = metric === "fps" ? 15 : 10;

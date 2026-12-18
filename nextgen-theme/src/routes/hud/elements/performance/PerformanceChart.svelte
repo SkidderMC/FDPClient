@@ -5,7 +5,7 @@
         formatReading,
         HISTORY_SECONDS,
         plotHistory,
-        recordSample,
+        replayHistory,
         SAMPLE_INTERVAL_MS,
         type PerformanceMetric,
         type PerformanceSample,
@@ -23,9 +23,9 @@
     $: noData = graph.count > 0 ? "No recent data"
         : metric === "frameTimeMs" ? "Waiting for measured frame time" : "Waiting for data";
 
-    listen("fps", (event) => {
+    listen("performanceHistory", (event) => {
         now = performance.now();
-        samples = recordSample(samples, event, now);
+        samples = replayHistory(event?.samples, now);
     });
 
     onMount(() => {

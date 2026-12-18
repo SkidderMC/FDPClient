@@ -61,6 +61,7 @@ export interface EventMap {
 
     //UserInterfaceEvents.kt
     fps: FpsChangeEvent;
+    performanceHistory: PerformanceHistoryEvent;
     clientPlayerData: ClientPlayerDataEvent;
     clientPlayerEffect: ClientPlayerEffectEvent;
     clientPlayerInventory: ClientPlayerInventoryEvent;
@@ -281,6 +282,10 @@ export interface ChatReceiveEvent {
 export interface FpsChangeEvent {
     fps: number;
     frameTimeMs?: number;
+}
+
+export interface PerformanceHistoryEvent {
+    samples: Array<FpsChangeEvent & {ageMs: number}>;
 }
 
 export interface TitleEventTitle {
