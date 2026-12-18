@@ -1,0 +1,15 @@
+{
+  "name": "PerformanceChart",
+  "description": "Graphs frame rate or measured frame time over the last 30 seconds.",
+  "enabled": false,
+  "singleton": true,
+  "alignment": {
+    "horizontalAlignment": "Right",
+    "horizontalOffset": 12,
+    "verticalAlignment": "Top",
+    "verticalOffset": 12
+  },
+  "values": [
+    { "type": "CHOOSE", "name": "Mode", "value": "FPS", "choices": ["FPS", "Frame Time"] }
+  ]
+}

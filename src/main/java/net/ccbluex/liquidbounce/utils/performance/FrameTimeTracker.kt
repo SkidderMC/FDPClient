@@ -35,6 +35,7 @@ object FrameTimeTracker {
      * @param frameTimeNanos Frame rendering time in nanoseconds
      */
     fun recordFrame(frameTimeNanos: Long) {
+        if (frameTimeNanos <= 0L) return
         lock.write {
             frameTimes[writeIndex] = frameTimeNanos
             writeIndex = (writeIndex + 1) % BUFFER_SIZE
@@ -43,6 +44,13 @@ object FrameTimeTracker {
                 sampleCount++
             }
         }
+    }
+
+    /** Copy at most [limit] recorded render durations in chronological order. */
+    internal fun recentFrameTimesMs(limit: Int): DoubleArray = lock.read {
+        val count = limit.coerceIn(0, sampleCount)
+        val first = (writeIndex - count + BUFFER_SIZE) % BUFFER_SIZE
+        DoubleArray(count) { frameTimes[(first + it) % BUFFER_SIZE] / 1_000_000.0 }
     }
 
     /**

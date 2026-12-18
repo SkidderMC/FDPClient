@@ -18,6 +18,7 @@ import net.ccbluex.liquidbounce.event.handler
 import net.ccbluex.liquidbounce.file.gson.GsonProfiles
 import net.ccbluex.liquidbounce.handler.combat.CombatManager
 import net.ccbluex.liquidbounce.utils.client.ClientUtils.LOGGER
+import net.ccbluex.liquidbounce.utils.performance.PerformanceMonitor
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.ScaledResolution
 import java.io.BufferedInputStream
@@ -114,7 +115,13 @@ object UiEventSocket : Listenable {
         }
 
         if (updateCounter % 20 == 0) {
-            publish("fps", JsonObject().apply { addProperty("fps", Minecraft.getDebugFPS()) })
+            val frameTimeMs = PerformanceMonitor.freshFrameTimeMs
+            publish("fps", JsonObject().apply {
+                addProperty("fps", Minecraft.getDebugFPS())
+                if (frameTimeMs != null && frameTimeMs.isFinite() && frameTimeMs > 0.0) {
+                    addProperty("frameTimeMs", frameTimeMs)
+                }
+            })
         }
     }
 

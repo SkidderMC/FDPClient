@@ -17,8 +17,8 @@ const allowedTypes = new Set([
 const normalize = value => value.replace(/[^a-z0-9]/gi, "").toLowerCase();
 const fail = message => errors.push(message);
 
-if (!Array.isArray(metadata.components) || metadata.components.length !== 19) {
-    fail(`metadata must declare exactly 19 HUD components (found ${metadata.components?.length ?? 0})`);
+if (!Array.isArray(metadata.components) || metadata.components.length !== 20) {
+    fail(`metadata must declare exactly 20 HUD components (found ${metadata.components?.length ?? 0})`);
 }
 
 const declared = new Set(metadata.components);
@@ -40,6 +40,13 @@ for (const file of files) {
     if (!declared.has(definition.name)) fail(`${file}: invalid or undeclared component name`);
     if (typeof definition.description !== "string" || !definition.description.trim()) {
         fail(`${label}: missing description`);
+    }
+    if (label === "PerformanceChart") {
+        if (definition.enabled !== false || definition.singleton !== true) fail(`${label}: must be an opt-in singleton`);
+        const mode = definition.values?.find(setting => setting.name === "Mode");
+        if (mode?.type !== "CHOOSE" || mode.value !== "FPS" || !mode.choices?.includes("Frame Time")) {
+            fail(`${label}: missing FPS and measured frame time modes`);
+        }
     }
     const alignment = definition.alignment;
     if (!alignment || !["Left", "Center", "CenterTranslated", "Right"].includes(alignment.horizontalAlignment)) {

@@ -15,6 +15,7 @@ import net.ccbluex.liquidbounce.ui.font.GameFontRenderer
 import net.ccbluex.liquidbounce.utils.performance.PerformanceMonitor
 import net.ccbluex.liquidbounce.utils.render.ColorSettingsInteger
 import net.ccbluex.liquidbounce.utils.render.*
+import org.lwjgl.opengl.GL11
 import java.awt.Color
 import java.text.DecimalFormat
 
@@ -35,6 +36,10 @@ class PerformanceStats(
     companion object {
         private val DECIMAL_FORMAT = DecimalFormat("0.00")
         private val DECIMAL_FORMAT_1 = DecimalFormat("0.0")
+        private const val HISTORY_MIN_WIDTH = 114F
+        private const val HISTORY_PLOT_HEIGHT = 22F
+        private const val HISTORY_PLOT_GAP = 2F
+        private const val HISTORY_SECTION_GAP = 4F
     }
 
     // Display options
@@ -46,6 +51,8 @@ class PerformanceStats(
     private val showThreads by boolean("ShowThreads", false)
     private val showCPU by boolean("ShowCPU", false)
     private val showAllocation by boolean("ShowAllocation", false)
+    private val historyMode by choices("History", arrayOf("Off", "FPS", "Render Time (ms)"), "Off")
+    private var cachedHistory: GraphSnapshot? = null
 
     // Style options
     private val fontValue by font("Font", Fonts.minecraftFont)
@@ -141,6 +148,15 @@ class PerformanceStats(
             totalHeight += fontHeight.toFloat()
         }
 
+        val history = graphSnapshot(monitor)
+        val historyTop = totalHeight + if (lines.isEmpty()) 0F else HISTORY_SECTION_GAP
+        val historyPlotTop = historyTop + fontHeight + HISTORY_PLOT_GAP
+        if (history != null) {
+            maxWidth = maxOf(maxWidth, HISTORY_MIN_WIDTH, fontRenderer.getStringWidth(history.caption).toFloat())
+            totalHeight = historyPlotTop + HISTORY_PLOT_HEIGHT
+        }
+        val contentWidth = maxWidth
+
         // Add padding
         val padding = 4F
         maxWidth += padding * 2
@@ -183,6 +199,10 @@ class PerformanceStats(
             )
             yOffset += fontHeight.toFloat()
         }
+        if (history != null) {
+            fontRenderer.drawString(history.caption, 0F, historyTop, textColor, shadow)
+            drawHistory(history.layout, contentWidth, historyPlotTop, textColor)
+        }
 
         return Border(
             -padding,
@@ -190,5 +210,100 @@ class PerformanceStats(
             maxWidth - padding,
             totalHeight - padding
         )
+    }
+
+    private fun graphSnapshot(monitor: PerformanceMonitor): GraphSnapshot? {
+        val metric = when (historyMode) {
+            "FPS" -> HistoryMetric.FPS
+            "Render Time (ms)" -> HistoryMetric.RENDER_TIME
+            else -> {
+                cachedHistory = null
+                return null
+            }
+        }
+
+        val now = System.nanoTime()
+        val enabled = monitor.enabled
+        val previous = cachedHistory
+        if (previous != null && previous.isFresh(metric, enabled, now)) {
+            return previous
+        }
+
+        val layout = sampleHistory(monitor, metric, enabled)
+        val detail = when {
+            !enabled -> "monitor off"
+            layout.size == 0 -> "waiting for samples"
+            else -> "0-" + layout.ceiling + if (layout.hasClippedSamples) "+" else ""
+        }
+        return GraphSnapshot(metric, enabled, now, metric.label + " | " + detail, layout).also { cachedHistory = it }
+    }
+
+    private fun sampleHistory(monitor: PerformanceMonitor, metric: HistoryMetric, enabled: Boolean) = when (metric) {
+        HistoryMetric.FPS -> PerformanceHistoryLayout.fps(
+            if (enabled) monitor.recentFPS(PerformanceHistoryLayout.FPS_SAMPLES) else intArrayOf()
+        )
+        HistoryMetric.RENDER_TIME -> PerformanceHistoryLayout.renderTimeMs(
+            if (enabled) monitor.recentFrameTimesMs(PerformanceHistoryLayout.FRAME_SAMPLES) else doubleArrayOf()
+        )
+    }
+
+    /** Draws in element space without touching the parent matrix or leaving fixed-function state changed. */
+    private fun drawHistory(layout: PerformanceHistoryLayout, width: Float, plotTop: Float, color: Int) {
+        val left = 1F
+        val right = width - 1F
+        val top = plotTop + 1F
+        val bottom = plotTop + HISTORY_PLOT_HEIGHT - 1F
+        val red = (color ushr 16 and 255) / 255F
+        val green = (color ushr 8 and 255) / 255F
+        val blue = (color and 255) / 255F
+        val alpha = (color ushr 24) / 255F
+        GL11.glPushAttrib(
+            GL11.GL_ENABLE_BIT or GL11.GL_COLOR_BUFFER_BIT or GL11.GL_CURRENT_BIT or
+                GL11.GL_LINE_BIT or GL11.GL_POINT_BIT
+        )
+        try {
+            GL11.glDisable(GL11.GL_TEXTURE_2D)
+            GL11.glDisable(GL11.GL_ALPHA_TEST)
+            GL11.glDisable(GL11.GL_DEPTH_TEST)
+            GL11.glDisable(GL11.GL_LINE_SMOOTH)
+            GL11.glEnable(GL11.GL_BLEND)
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA)
+            GL11.glLineWidth(1F)
+            GL11.glColor4f(red, green, blue, alpha * 0.22F)
+            GL11.glBegin(GL11.GL_LINES)
+            GL11.glVertex2f(left, top)
+            GL11.glVertex2f(right, top)
+            GL11.glVertex2f(left, bottom)
+            GL11.glVertex2f(right, bottom)
+            GL11.glEnd()
+
+            if (layout.size > 0) {
+                GL11.glColor4f(red, green, blue, alpha)
+                GL11.glPointSize(2F)
+                GL11.glBegin(if (layout.size == 1) GL11.GL_POINTS else GL11.GL_LINE_STRIP)
+                for (index in 0 until layout.size) {
+                    GL11.glVertex2f(layout.x(index, left, right), layout.y(index, top, bottom))
+                }
+                GL11.glEnd()
+            }
+        } finally {
+            GL11.glPopAttrib()
+        }
+    }
+
+    private enum class HistoryMetric(val label: String, val refreshNanos: Long) {
+        FPS("FPS history", 1_000_000_000L),
+        RENDER_TIME("Render time (ms)", 250_000_000L)
+    }
+
+    private class GraphSnapshot(
+        val metric: HistoryMetric,
+        val enabled: Boolean,
+        val sampledAt: Long,
+        val caption: String,
+        val layout: PerformanceHistoryLayout
+    ) {
+        fun isFresh(requested: HistoryMetric, monitorEnabled: Boolean, now: Long): Boolean =
+            metric == requested && enabled == monitorEnabled && now - sampledAt < metric.refreshNanos
     }
 }

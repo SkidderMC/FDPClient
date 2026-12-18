@@ -24,6 +24,7 @@
     import Text from "./elements/Text.svelte";
     import DraggableComponent from "./elements/DraggableComponent.svelte";
     import KeyBinds from "./elements/KeyBinds.svelte";
+    import PerformanceChart from "./elements/performance/PerformanceChart.svelte";
     import GenericPlayerInventory from "./elements/inventory/GenericPlayerInventory.svelte";
     import {os} from "../clickgui/clickgui_store";
     import InventoryStatistics from "./elements/inventory/InventoryStatistics.svelte";
@@ -170,6 +171,8 @@
                     <img alt="" src="{c.settings.uRL}" style="transform: scale({c.settings.scale}); transform-origin: top left; color: {color(c.settings.color, '#fff')}; filter: {c.settings.imageShadow ? `drop-shadow(${c.settings.shadowXDistance ?? 0}px ${c.settings.shadowYDistance ?? 0}px 5px ${color(c.settings.shadowColor, '#000')})` : 'none'};">
                 {:else if c.name === "KeyBinds"}
                     <KeyBinds settings={c.settings}/>
+                {:else if c.name === "PerformanceChart"}
+                    <PerformanceChart settings={c.settings}/>
                 {:else if c.width !== undefined && c.height !== undefined}
                     <div></div>
                 {/if}

@@ -280,6 +280,7 @@ export interface ChatReceiveEvent {
 
 export interface FpsChangeEvent {
     fps: number;
+    frameTimeMs?: number;
 }
 
 export interface TitleEventTitle {

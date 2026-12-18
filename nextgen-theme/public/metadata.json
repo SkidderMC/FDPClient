@@ -42,7 +42,8 @@
     "Taco",
     "Image",
     "Text",
-    "KeyBinds"
+    "KeyBinds",
+    "PerformanceChart"
   ],
   "fonts": [
     "Inter-Black.ttf",

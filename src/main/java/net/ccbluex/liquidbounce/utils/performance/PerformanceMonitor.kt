@@ -18,6 +18,13 @@ import kotlin.concurrent.write
 import kotlin.math.max
 import kotlin.math.min
 
+private const val FRAME_SAMPLE_STALE_NANOS = 2_000_000_000L
+private const val NO_FRAME = Long.MIN_VALUE
+
+internal fun isFreshRenderSample(enabled: Boolean, durationNanos: Long, completedAt: Long, now: Long): Boolean =
+    enabled && durationNanos > 0L && completedAt != NO_FRAME &&
+        now - completedAt in 0L until FRAME_SAMPLE_STALE_NANOS
+
 /**
  * Comprehensive performance monitoring utility
  * Tracks FPS, memory usage, GC statistics, CPU usage, frame times, and more
@@ -36,8 +43,9 @@ object PerformanceMonitor : MinecraftInstance, Listenable {
     private val fpsHistory5s = RingBuffer<Int>(300) // 300 samples = 5 seconds
     private val fpsHistory60s = RingBuffer<Int>(3600) // 3600 samples = 60 seconds
 
-    // Frame time tracking
-    private var frameStartTime = 0L
+    // Frame time tracking uses the existing render callbacks, never a second sampler.
+    private var frameStartTime = NO_FRAME
+    private var lastFrameCompletedAt = NO_FRAME
     private var lastFrameTime = 0L
 
     // FPS tracking
@@ -80,8 +88,17 @@ object PerformanceMonitor : MinecraftInstance, Listenable {
     private var lastAllocationCheck = System.currentTimeMillis()
     private var _allocationRate = 0.0 // MB/s
 
-    // Enable/disable flag
+    // Clear the sample window on either transition so re-enabling cannot replay old data.
+    @Volatile
     var enabled = true
+        set(value) {
+            lock.write {
+                if (field != value) {
+                    field = value
+                    resetSampling(System.currentTimeMillis())
+                }
+            }
+        }
 
     /**
      * Current FPS
@@ -198,7 +215,26 @@ object PerformanceMonitor : MinecraftInstance, Listenable {
      * Last frame time in milliseconds
      */
     val lastFrameTimeMs: Double
-        get() = lock.read { lastFrameTime / 1_000_000.0 }
+        get() = freshFrameTimeMs ?: 0.0
+
+    /** Last measured render duration, absent before the first frame and after inactivity. */
+    val freshFrameTimeMs: Double?
+        get() = lock.read {
+            if (hasFreshFrameSample) lastFrameTime / 1_000_000.0 else null
+        }
+
+    /** Recent approximately once-per-second FPS values, oldest first. */
+    fun recentFPS(limit: Int = 60): IntArray = lock.read {
+        if (hasFreshFrameSample) fpsHistory60s.toList(limit).toIntArray() else IntArray(0)
+    }
+
+    /** Recent actual render durations in milliseconds, oldest first, with no placeholders. */
+    fun recentFrameTimesMs(limit: Int = 60): DoubleArray = lock.read {
+        if (hasFreshFrameSample) FrameTimeTracker.recentFrameTimesMs(limit) else DoubleArray(0)
+    }
+
+    private val hasFreshFrameSample: Boolean
+        get() = isFreshRenderSample(enabled, lastFrameTime, lastFrameCompletedAt, System.nanoTime())
 
     /**
      * Average frame time over 1 second
@@ -227,8 +263,9 @@ object PerformanceMonitor : MinecraftInstance, Listenable {
      */
     fun startFrame() {
         if (!enabled) return
-
-        frameStartTime = System.nanoTime()
+        lock.write {
+            if (enabled) frameStartTime = System.nanoTime()
+        }
     }
 
     /**
@@ -239,16 +276,27 @@ object PerformanceMonitor : MinecraftInstance, Listenable {
         if (!enabled) return
 
         val endTime = System.nanoTime()
-        lastFrameTime = endTime - frameStartTime
-
-        // Update frame time tracker
-        FrameTimeTracker.recordFrame(lastFrameTime)
-
-        // Update FPS
-        frameCount++
         val currentTime = System.currentTimeMillis()
 
         lock.write {
+            if (!enabled || frameStartTime == NO_FRAME) return
+            val startTime = frameStartTime
+            frameStartTime = NO_FRAME
+            val measured = endTime - startTime
+            if (measured <= 0L) return
+
+            // A gap outside the measured render call (for example, while paused) is not a frame.
+            // Start the recent graphs and the one-second FPS window again on resume.
+            if (lastFrameCompletedAt == NO_FRAME) {
+                lastFpsUpdate = currentTime
+            } else if (startTime - lastFrameCompletedAt >= FRAME_SAMPLE_STALE_NANOS) {
+                resetSampling(currentTime)
+            }
+            lastFrameCompletedAt = endTime
+            lastFrameTime = measured
+            FrameTimeTracker.recordFrame(measured)
+            frameCount++
+
             // Update FPS every second
             if (currentTime - lastFpsUpdate >= 1000) {
                 _currentFPS = frameCount
@@ -275,7 +323,11 @@ object PerformanceMonitor : MinecraftInstance, Listenable {
 
             // Update CPU stats every 1000ms
             if (currentTime - lastCpuCheck >= 1000) {
-                updateCpuStats()
+                _threadCount = Thread.activeCount()
+                val latest = cpuSampler.latest
+                _processCpuLoad = latest.process
+                _systemCpuLoad = latest.system
+                cpuSampler.requestUpdate()
                 lastCpuCheck = currentTime
             }
         }
@@ -310,33 +362,31 @@ object PerformanceMonitor : MinecraftInstance, Listenable {
         }
     }
 
-    /**
-     * Update CPU statistics
-     */
-    private fun updateCpuStats() {
-        _threadCount = Thread.activeCount()
-        val latest = cpuSampler.latest
-        _processCpuLoad = latest.process
-        _systemCpuLoad = latest.system
-        cpuSampler.requestUpdate()
-    }
 
     /**
      * Reset all statistics
      */
     fun reset() {
         lock.write {
-            fpsHistory1s.clear()
-            fpsHistory5s.clear()
-            fpsHistory60s.clear()
+            resetSampling(System.currentTimeMillis())
             _minFPS = Int.MAX_VALUE
             _maxFPS = 0
-            frameCount = 0
-            lastFpsUpdate = System.currentTimeMillis()
-            _currentFPS = 0
-            FrameTimeTracker.reset()
             GCMonitor.reset()
         }
+    }
+
+    /** Must be called with the monitor's write lock. */
+    private fun resetSampling(nowMillis: Long) {
+        frameStartTime = NO_FRAME
+        lastFrameCompletedAt = NO_FRAME
+        lastFrameTime = 0L
+        frameCount = 0
+        lastFpsUpdate = nowMillis
+        _currentFPS = 0
+        fpsHistory1s.clear()
+        fpsHistory5s.clear()
+        fpsHistory60s.clear()
+        FrameTimeTracker.reset()
     }
 
     /**
@@ -393,7 +443,7 @@ object PerformanceMonitor : MinecraftInstance, Listenable {
 /**
  * Thread-safe ring buffer for efficient time series storage
  */
-private class RingBuffer<T>(private val capacity: Int) {
+internal class RingBuffer<T>(private val capacity: Int) {
     private val buffer = ArrayList<T>(capacity)
     private var head = 0
 
@@ -411,7 +461,12 @@ private class RingBuffer<T>(private val capacity: Int) {
     fun size() = buffer.size
 
     @Synchronized
-    fun toList(): List<T> = buffer.toList()
+    fun toList(limit: Int = capacity): List<T> {
+        val count = limit.coerceIn(0, buffer.size)
+        if (count == 0) return emptyList()
+        val first = (head + buffer.size - count) % buffer.size
+        return List(count) { buffer[(first + it) % buffer.size] }
+    }
 
     @Synchronized
     fun clear() {

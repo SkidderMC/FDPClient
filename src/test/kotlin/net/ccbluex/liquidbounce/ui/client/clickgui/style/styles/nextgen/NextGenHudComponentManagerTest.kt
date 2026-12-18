@@ -44,8 +44,8 @@ class NextGenHudComponentManagerTest {
         val initial = NextGenHudComponentManager.components()
         val catalog = NextGenHudComponentManager.catalog(NextGenHudComponentManager.THEME_ID)
 
-        assertEquals(19, initial.size())
-        assertEquals(19, catalog.size())
+        assertEquals(20, initial.size())
+        assertEquals(20, catalog.size())
         assertTrue(catalog.all { it.asJsonObject.get("description").asString.isNotBlank() })
         assertEquals(initial.size(), initial.map { it.asJsonObject.get("id").asString }.toSet().size)
         assertTrue(initial.all { component ->
@@ -84,6 +84,35 @@ class NextGenHudComponentManagerTest {
         assertTrue(textComponents.all { it.settings().get("enabled").asBoolean })
         assertNotEquals(textComponents[0].get("id").asString, textComponents[1].get("id").asString)
     }
+
+    @Test
+    fun `performance chart is opt-in singleton with persistent mode`() {
+        val chart = NextGenHudComponentManager.components().component("PerformanceChart")
+        val id = chart.get("id").asString
+        assertFalse(chart.settings().get("enabled").asBoolean)
+        assertEquals("FPS", chart.settings().get("mode").asString)
+        assertEquals(
+            NextGenHudComponentManager.MutationResult.UPDATED,
+            NextGenHudComponentManager.addComponent(id),
+        )
+
+        val settings = requireNotNull(NextGenHudComponentManager.componentSettings(id))
+        settings.setting("Mode").addProperty("value", "Frame Time")
+        assertEquals(
+            NextGenHudComponentManager.MutationResult.UPDATED,
+            NextGenHudComponentManager.updateSettings(id, settings.toString()),
+        )
+        assertEquals(
+            NextGenHudComponentManager.MutationResult.CONFLICT,
+            NextGenHudComponentManager.addComponent(id),
+        )
+
+        NextGenHudComponentManager.resetForTests(stateFile)
+        val restored = NextGenHudComponentManager.components().componentById(id)
+        assertTrue(restored.settings().get("enabled").asBoolean)
+        assertEquals("Frame Time", restored.settings().get("mode").asString)
+    }
+
 
     @Test
     fun `settings are transactional bounded and persisted across reloads`() {
@@ -166,7 +195,7 @@ class NextGenHudComponentManagerTest {
 
         stateFile.writeText("{broken", Charsets.UTF_8)
         NextGenHudComponentManager.resetForTests(stateFile)
-        assertEquals(19, NextGenHudComponentManager.components().size())
+        assertEquals(20, NextGenHudComponentManager.components().size())
     }
 
     @Test
@@ -198,7 +227,7 @@ class NextGenHudComponentManagerTest {
         try {
             val (catalogStatus, catalogBody) = request("GET", "/api/v1/client/components/fdpclient/catalog")
             assertEquals(200, catalogStatus)
-            assertEquals(19, JsonArrayParser.parse(catalogBody).size())
+            assertEquals(20, JsonArrayParser.parse(catalogBody).size())
 
             val unknownStatus = request(
                 "GET",
