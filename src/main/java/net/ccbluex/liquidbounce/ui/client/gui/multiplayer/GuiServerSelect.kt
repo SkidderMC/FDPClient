@@ -404,11 +404,9 @@ class GuiServerSelect(private val prevGui: GuiScreen) : AbstractScreen() {
 
     private fun pingServer(data: ServerData, generation: Int) {
         val address = ServerAddress.fromString(data.serverIP) ?: throw UnknownHostException(data.serverIP ?: "")
-        val networkManager = NetworkManager.createNetworkManagerAndConnect(
-            InetAddress.getByName(address.ip),
-            address.port,
-            false
-        )
+        val host = InetAddress.getByName(address.ip)
+        via?.track(host, data)
+        val networkManager = NetworkManager.createNetworkManagerAndConnect(host, address.port, false)
         data.serverMOTD = "${EnumChatFormatting.GRAY}Pinging..."
         data.pingToServer = -2L
         data.playerList = null

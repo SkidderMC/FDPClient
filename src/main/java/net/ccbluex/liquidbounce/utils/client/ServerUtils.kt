@@ -19,6 +19,7 @@ import net.minecraft.network.handshake.client.C00Handshake
 import net.minecraft.network.login.client.C00PacketLoginStart
 import net.minecraftforge.fml.relauncher.Side
 import net.minecraftforge.fml.relauncher.SideOnly
+import net.ccbluex.liquidbounce.ui.client.gui.multiplayer.ViaForgeBridge
 import java.net.InetAddress
 
 @SideOnly(Side.CLIENT)
@@ -42,6 +43,7 @@ object ServerUtils : MinecraftInstance {
                 mc.setServerData(server)
 
                 val inetAddress = InetAddress.getByName(serverAddress.ip)
+                ViaForgeBridge.discover()?.track(inetAddress, server)
                 val networkManager = NetworkManager.createNetworkManagerAndConnect(
                     inetAddress,
                     serverAddress.port,

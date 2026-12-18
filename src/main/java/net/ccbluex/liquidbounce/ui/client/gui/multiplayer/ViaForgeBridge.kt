@@ -4,6 +4,7 @@ import net.ccbluex.liquidbounce.utils.client.ClientUtils.LOGGER
 import net.minecraft.client.gui.GuiScreen
 import net.minecraft.client.multiplayer.ServerData
 import java.lang.reflect.Proxy
+import java.net.InetAddress
 
 /** ViaForge owns the Netty handlers, handshake and servers.dat extension. Keep it optional on Forge and Lunar. */
 internal class ViaForgeBridge private constructor(private val manager: Any) {
@@ -12,6 +13,8 @@ internal class ViaForgeBridge private constructor(private val manager: Any) {
     private val server = Class.forName("de.florianmichael.viaforge.common.gui.ExtendedServerData")
     private val getVersion = server.getMethod("viaForge\$getVersion")
     private val setVersion = server.getMethod("viaForge\$setVersion", getVersion.returnType)
+    private val trackVersion = Class.forName("de.florianmichael.viaforge.common.platform.VersionTracker")
+        .getMethod("storeServerProtocolVersion", InetAddress::class.java, getVersion.returnType)
     private val target = manager.javaClass.getMethod("getTargetVersion")
     private val getName = getVersion.returnType.getMethod("getName")
     private val globalSelector = selector.getConstructor(GuiScreen::class.java)
@@ -19,6 +22,11 @@ internal class ViaForgeBridge private constructor(private val manager: Any) {
 
     init {
         check(server.isAssignableFrom(ServerData::class.java)) { "Missing ViaForge ServerData mixin" }
+    }
+
+    // Custom pings and background reconnects bypass the vanilla methods intercepted by ViaForge.
+    fun track(address: InetAddress, data: ServerData) {
+        trackVersion.invoke(null, address, read(data) ?: target.invoke(manager))
     }
 
     fun globalName() = name(target.invoke(manager))
