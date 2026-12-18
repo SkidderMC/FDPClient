@@ -10,12 +10,16 @@ import net.ccbluex.liquidbounce.ui.client.hud.element.elements.Targets
 import net.ccbluex.liquidbounce.ui.client.hud.element.elements.targets.TargetStyle
 import net.ccbluex.liquidbounce.ui.font.Fonts
 import net.ccbluex.liquidbounce.utils.extensions.skin
+import net.ccbluex.liquidbounce.utils.client.ClientUtils.LOGGER
+import net.ccbluex.liquidbounce.utils.render.GlassPanelShader
 import net.ccbluex.liquidbounce.utils.render.RenderUtils
+import net.ccbluex.liquidbounce.utils.render.shader.Shader
 import net.minecraft.entity.EntityLivingBase
 import java.awt.Color
 import kotlin.math.roundToInt
 
 class LiquidGlassTH(owner: Targets) : TargetStyle("LiquidGlass", owner, true) {
+    private var shaderFailed = false
     private val font get() = Fonts.fontSemibold35
 
     private fun width(entity: EntityLivingBase?) =
@@ -31,9 +35,21 @@ class LiquidGlassTH(owner: Targets) : TargetStyle("LiquidGlass", owner, true) {
         fun glass(x: Float, y: Float, right: Float, bottom: Float, radius: Float, c: Color) {
             RenderUtils.drawRoundedCornerRect(x, y, right, bottom, radius, getColor(c).rgb)
         }
-        glass(0f, 0f, w, 52f, 13f, Color(194, 232, 255, 109))
-        glass(1f, 1f, w - 1, 51f, 12f, Color(11, 24, 47, 179))
-        glass(3f, 2f, w - 3, 23f, 10f, Color(255, 255, 255, 24))
+        if (!targetInstance.glassShader) shaderFailed = false
+        val shaded = targetInstance.glassShader && !shaderFailed && Shader.shadersSupported && runCatching {
+            GlassPanelShader.draw(w, 52f, 13f, targetInstance.glassBlur, targetInstance.glassTint,
+                targetInstance.glassRim, targetInstance.glassShadow, getColor(Color.WHITE).alpha / 255f)
+        }.getOrElse {
+            shaderFailed = true
+            GlassPanelShader.close()
+            LOGGER.warn("Using the basic LiquidGlass panel", it)
+            false
+        }
+        if (!shaded) {
+            glass(0f, 0f, w, 52f, 13f, targetInstance.glassRim)
+            glass(1f, 1f, w - 1, 51f, 12f, targetInstance.glassTint)
+            glass(3f, 2f, w - 3, 23f, 10f, Color(255, 255, 255, 24))
+        }
         glass(12f, 2f, w * 0.68f, 3f, 0.5f, Color(255, 255, 255, 165))
         glass(7f, 7f, 45f, 45f, 9f, Color(195, 244, 255, 82))
         RenderUtils.drawHead(entity.skin, 10, 10, 32, 32, getColor(Color.WHITE).rgb)

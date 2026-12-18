@@ -48,6 +48,12 @@ class Targets : Element("Target", -46.0, -40.0, 1F, Side(Side.Horizontal.MIDDLE,
 
     val styleValue by choices("Style", initStyles(), "Classic")
 
+    val glassShader by boolean("Glass Shader", true) { styleValue == "LiquidGlass" }
+    val glassBlur by float("Glass Blur", 5f, 0f..12f) { styleValue == "LiquidGlass" && glassShader }
+    val glassTint by color("Glass Tint", Color(11, 24, 47, 165)) { styleValue == "LiquidGlass" }
+    val glassRim by color("Glass Border", Color(194, 232, 255, 135)) { styleValue == "LiquidGlass" }
+    val glassShadow by float("Glass Shadow", 0.38f, 0f..1f) { styleValue == "LiquidGlass" && glassShader }
+
     private val shadowValue by boolean("Shadow", false)
     private val backgroundMode by boolean("Background-Color", true)
     private val backgroundColor by color("Background", Color(0, 0, 0, 120)) { backgroundMode }

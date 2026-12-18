@@ -9,6 +9,7 @@ import com.formdev.flatlaf.themes.FlatMacLightLaf
 import kotlinx.coroutines.future.future
 import kotlinx.coroutines.launch
 import net.ccbluex.liquidbounce.features.module.modules.combat.AiAim
+import net.ccbluex.liquidbounce.utils.render.GlassPanelShader
 import net.ccbluex.liquidbounce.utils.timing.RecordedClicks
 import net.ccbluex.liquidbounce.config.ConfigSystem
 import net.ccbluex.liquidbounce.event.ClientShutdownEvent
@@ -329,6 +330,7 @@ object FDPClient {
     fun stopClient() {
         // Call client shutdown
         eventManager.call(ClientShutdownEvent)
+        runCatching { GlassPanelShader.close() }.onFailure { LOGGER.warn("Cannot close glass shader", it) }
         runCatching { AiAim.closeModels() }.onFailure { LOGGER.warn("Cannot close ONNX models", it) }
         runCatching { RecordedClicks.close() }.onFailure { LOGGER.warn("Failed to close recorded clicks", it) }
 

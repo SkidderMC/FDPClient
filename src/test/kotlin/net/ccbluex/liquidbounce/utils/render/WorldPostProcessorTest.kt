@@ -14,6 +14,48 @@ import org.lwjgl.opengl.*
 import org.lwjgl.opengl.GL11.*
 
 class WorldPostProcessorTest {
+    @Test fun glassBlursAnEdgeWithoutDrawingOverTheRestOfTheHud() {
+        val natives = System.getenv("FDP_TEST_NATIVES")
+        assumeTrue("Requires an OpenGL driver and LWJGL natives", !natives.isNullOrBlank())
+        System.setProperty("org.lwjgl.librarypath", natives)
+        val surface = Pbuffer(96, 96, PixelFormat(), null)
+        try {
+            surface.makeCurrent()
+            glViewport(0, 0, 96, 96)
+            glMatrixMode(GL_PROJECTION)
+            glLoadIdentity()
+            glOrtho(0.0, 96.0, 0.0, 96.0, -1.0, 1.0)
+            glMatrixMode(GL_MODELVIEW)
+            glLoadIdentity()
+            glTranslatef(16f, 16f, 0f)
+            glClearColor(0f, 0f, 0f, 1f)
+            glClear(GL_COLOR_BUFFER_BIT)
+            glEnable(GL_SCISSOR_TEST)
+            glScissor(48, 0, 48, 96)
+            glClearColor(1f, 1f, 1f, 1f)
+            glClear(GL_COLOR_BUFFER_BIT)
+            glDisable(GL_SCISSOR_TEST)
+            val start = GlStateSnapshot.capture()
+            val clear = java.awt.Color(0, 0, 0, 0)
+            assertTrue(GlassPanelShader.draw(64f, 64f, 12f, 6f, clear, clear, 0f, 1f))
+            assertEquals(emptyList<String>(), start.changes(GlStateSnapshot.capture()))
+            fun red(x: Int, y: Int): Int {
+                val bytes = BufferUtils.createByteBuffer(4)
+                glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, bytes)
+                return bytes[0].toInt() and 255
+            }
+            assertTrue("soft edge", red(47, 48) in 80..200)
+            assertEquals(0, red(16, 16))
+            assertEquals(255, red(95, 95))
+            glTranslatef(-30f, 0f, 0f)
+            assertTrue(GlassPanelShader.draw(40f, 40f, 6f, 0f, clear, clear, 0.4f, 0.8f))
+            assertEquals(GL_NO_ERROR, glGetError())
+        } finally {
+            GlassPanelShader.close()
+            surface.destroy()
+        }
+    }
+
     @Test fun rendersOffscreenAndRestoresState() {
         val natives = System.getenv("FDP_TEST_NATIVES")
         assumeTrue("Requires an OpenGL driver and LWJGL natives", !natives.isNullOrBlank())
