@@ -33,3 +33,9 @@ BlockTraceESP follows the nearest marker in the selected profile or a selected b
 ## Verification
 
 The standard Gradle check includes planner, input format, route, file watcher and registry tests. Set the environment variable `FDP_TEST_NATIVES` to the directory with the local LWJGL 2 native libraries to include the offscreen OpenGL test on a supported desktop.
+
+## ViaVersion on Forge 1.8.9
+
+Run `gradlew viaForgeMods` and place the two JARs from `build/viaforge/mods/` in the same Forge profile. This task checks the release SHA-256 of [ViaForge 4.3.2 for 1.8.9](https://github.com/ViaVersion/ViaForge/releases/tag/4.3.2). For an offline build, supply `-PviaForgeJar=/path/to/viaforge-mc189-4.3.2.jar`. Keep only one copy of ViaForge installed.
+
+In Multiplayer the Via button changes the global target. Add, Edit and Direct Connect have a protocol picker. Reset clears that override and follows the global target. Save commits an edit to the server list. Cancel leaves the saved version alone. Direct Connect uses a temporary entry. ViaForge owns protocol translation and persistence. Without the companion mod the standard 1.8.9 client continues to work.

@@ -95,6 +95,8 @@ class GuiServerSelect(private val prevGui: GuiScreen) : AbstractScreen() {
     private var dialogAnim = 0f
     private var dialogName = ""
     private var dialogIp = ""
+    private val via = ViaForgeBridge.discover()
+    private var dialogProtocol: Any? = null
     private var dialogIndex = -1
     private var dialogField = 0
 
@@ -139,7 +141,15 @@ class GuiServerSelect(private val prevGui: GuiScreen) : AbstractScreen() {
         +GuiButton(4, configButtonX().toInt(), (barY + (barH - configButtonH) / 2f).toInt(), configButtonW, configButtonH, "Client")
 
         val by = height - margin.toInt() - btnH
-        val bw = 84
+        val gap = 6
+        val usable = width - 2 * margin.toInt()
+        val viaWidth = if (via == null) 0 else (usable / 4).coerceAtMost(126)
+        val bw = ((usable - viaWidth - 4 * gap) / 4).coerceAtMost(84)
+        if (via != null) {
+            val version = via.globalName()
+            val label = if (fontRendererObj.getStringWidth("Via: $version") < viaWidth - 6) "Via: $version" else "ViaVersion"
+            +GuiButton(5, margin.toInt() + (bw + gap) * 3, by, viaWidth, btnH, label)
+        }
         +GuiButton(0, margin.toInt(), by, bw, btnH, "Add")
         +GuiButton(1, margin.toInt() + bw + 6, by, bw, btnH, "Direct")
         +GuiButton(2, margin.toInt() + (bw + 6) * 2, by, bw, btnH, "Refresh")
@@ -159,6 +169,7 @@ class GuiServerSelect(private val prevGui: GuiScreen) : AbstractScreen() {
             2 -> refreshPings()
             3 -> mc.displayGuiScreen(prevGui)
             4 -> mc.displayGuiScreen(GuiClientConfiguration(this))
+            5 -> via?.let { mc.displayGuiScreen(it.global(this)) }
         }
     }
 
@@ -756,6 +767,8 @@ class GuiServerSelect(private val prevGui: GuiScreen) : AbstractScreen() {
         drawUiIcon(UiIcon.EDIT, penX + 5f, iy + 5f, 12f, textColor)
     }
 
+    private fun dialogHeight(single: Boolean) = (if (single) 112f else 150f) + (if (via != null) 26f else 0f)
+
     private fun drawDialog(mouseX: Int, mouseY: Int) {
         val a = dialogAnim
         RenderPrimitives.drawRect(0f, 0f, width.toFloat(), height.toFloat(), Color(0, 0, 0, (150 * a).toInt()).rgb)
@@ -763,7 +776,7 @@ class GuiServerSelect(private val prevGui: GuiScreen) : AbstractScreen() {
 
         val w = 270f
         val single = dialog == Dialog.DIRECT
-        val h = if (single) 112f else 150f
+        val h = dialogHeight(single)
         val cx = width / 2f
         val cy = height / 2f
         GlStateManager.pushMatrix()
@@ -793,6 +806,13 @@ class GuiServerSelect(private val prevGui: GuiScreen) : AbstractScreen() {
         val bw = 84f
         val gap = 10f
         val saveX = x + (w - bw * 2f - gap) / 2f
+        via?.let {
+            val label = "Protocol: " + it.name(dialogProtocol)
+            modalButton(label, x + 14f, btnY - 26f, 180f, 20f, false,
+                RenderHelper.isHovering(x + 14f, btnY - 26f, 180f, 20f, mouseX, mouseY))
+            modalButton("Reset", x + 200f, btnY - 26f, 56f, 20f, false,
+                RenderHelper.isHovering(x + 200f, btnY - 26f, 56f, 20f, mouseX, mouseY))
+        }
         val saveLabel = if (single) "Connect" else "Save"
         modalButton(saveLabel, saveX, btnY, bw, 20f, true, RenderHelper.isHovering(saveX, btnY, bw, 20f, mouseX, mouseY))
         modalButton("Cancel", saveX + bw + gap, btnY, bw, 20f, false, RenderHelper.isHovering(saveX + bw + gap, btnY, bw, 20f, mouseX, mouseY))
@@ -900,7 +920,7 @@ class GuiServerSelect(private val prevGui: GuiScreen) : AbstractScreen() {
     private fun handleDialogClick(mouseX: Int, mouseY: Int) {
         val w = 270f
         val single = dialog == Dialog.DIRECT
-        val h = if (single) 112f else 150f
+        val h = dialogHeight(single)
         val x = (width - w) / 2f
         val y = (height - h) / 2f
         var fy = y + 38f
@@ -914,6 +934,19 @@ class GuiServerSelect(private val prevGui: GuiScreen) : AbstractScreen() {
         val bw = 84f
         val gap = 10f
         val saveX = x + (w - bw * 2f - gap) / 2f
+        if (via != null) {
+            if (RenderHelper.isHovering(x + 14f, btnY - 26f, 180f, 20f, mouseX, mouseY)) {
+                mc.displayGuiScreen(via.select(this) { version ->
+                    dialogProtocol = version
+                    mc.displayGuiScreen(this)
+                })
+                return
+            }
+            if (RenderHelper.isHovering(x + 200f, btnY - 26f, 56f, 20f, mouseX, mouseY)) {
+                dialogProtocol = null
+                return
+            }
+        }
         if (RenderHelper.isHovering(saveX, btnY, bw, 20f, mouseX, mouseY)) { confirmDialog(); return }
         if (RenderHelper.isHovering(saveX + bw + gap, btnY, bw, 20f, mouseX, mouseY)) { dialog = Dialog.NONE; return }
         if (!RenderHelper.isHovering(x, y, w, h, mouseX, mouseY)) dialog = Dialog.NONE
@@ -922,6 +955,7 @@ class GuiServerSelect(private val prevGui: GuiScreen) : AbstractScreen() {
     private fun openDialog(mode: Dialog, index: Int = -1) {
         dialog = mode
         dialogIndex = index
+        dialogProtocol = if (mode == Dialog.EDIT) via?.read(serverList.getServerData(index)) else null
         dialogField = if (mode == Dialog.DIRECT) 1 else 0
         searchFocused = false
         when (mode) {
@@ -933,16 +967,24 @@ class GuiServerSelect(private val prevGui: GuiScreen) : AbstractScreen() {
     }
 
     private fun confirmDialog() {
-        when (dialog) {
-            Dialog.ADD -> if (dialogIp.isNotBlank()) {
-                serverList.addServerData(ServerData(dialogName.ifBlank { dialogIp }, dialogIp, false)); serverList.saveServerList(); dialog = Dialog.NONE; refreshPings()
+        if (dialogIp.isBlank()) return
+        val data = when (dialog) {
+            Dialog.EDIT -> {
+                if (dialogIndex !in 0 until serverList.countServers()) return
+                serverList.getServerData(dialogIndex)
             }
-            Dialog.EDIT -> if (dialogIndex in 0 until serverList.countServers()) {
-                val d = serverList.getServerData(dialogIndex); d.serverName = dialogName.ifBlank { dialogIp }; d.serverIP = dialogIp; serverList.saveServerList(); dialog = Dialog.NONE; refreshPings()
-            }
-            Dialog.DIRECT -> if (dialogIp.isNotBlank()) { dialog = Dialog.NONE; connect(ServerData(dialogIp, dialogIp, false)) }
-            else -> dialog = Dialog.NONE
+            Dialog.ADD, Dialog.DIRECT -> ServerData(dialogIp, dialogIp, false)
+            else -> return
         }
+        data.serverName = dialogName.ifBlank { dialogIp }
+        data.serverIP = dialogIp
+        via?.write(data, dialogProtocol)
+        val mode = dialog
+        dialog = Dialog.NONE
+        if (mode == Dialog.DIRECT) return connect(data)
+        if (mode == Dialog.ADD) serverList.addServerData(data)
+        serverList.saveServerList()
+        refreshPings()
     }
 
     /** Random offline login built manually (avoids elixir CrackedAccount.session, which NPEs at runtime). */

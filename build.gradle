@@ -546,6 +546,44 @@ configurations {
 }
 
 tasks.reobfShadowJar.mustRunAfter("shadowJar")
+
+// ViaForge must stay a separate Forge mod. Shading its own mixins would install two network stacks.
+def viaForgeName = "viaforge-mc189-4.3.2.jar"
+def viaForgeFile = file("$buildDir/viaforge/$viaForgeName")
+tasks.register("prepareViaForge") {
+    group = "distribution"
+    description = "Verify the official optional ViaForge mod for Minecraft 1.8.9."
+    doLast {
+        def source = project.findProperty("viaForgeJar")
+        def expected = "8cace53f370b13b9be25a9ff3107882dcbc0f9b374b383fa919e7324d0fab4cd"
+        viaForgeFile.parentFile.mkdirs()
+        def staging = File.createTempFile("viaforge-", ".part", viaForgeFile.parentFile)
+        try {
+            if (source || viaForgeFile.exists()) {
+                def local = source ? project.file(source) : viaForgeFile
+                local.withInputStream { staging << it }
+            } else {
+                if (gradle.startParameter.offline) throw new GradleException("Supply -PviaForgeJar=<file> when offline")
+                def release = new URL("https://github.com/ViaVersion/ViaForge/releases/download/4.3.2/$viaForgeName")
+                release.withInputStream(connectTimeout: 15000, readTimeout: 60000) { staging << it }
+            }
+            def actual = java.security.MessageDigest.getInstance("SHA-256").digest(staging.bytes).encodeHex().toString()
+            if (actual != expected) throw new GradleException("SHA-256 mismatch for $viaForgeName")
+            java.nio.file.Files.move(staging.toPath(), viaForgeFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            staging.delete()
+        }
+    }
+}
+
+tasks.register("viaForgeMods", Copy) {
+    group = "distribution"
+    description = "Stage the production client and verified ViaForge side by side for Forge."
+    dependsOn "prepareViaForge", "reobfShadowJar"
+    from viaForgeFile
+    from tasks.shadowJar.archiveFile
+    into "$buildDir/viaforge/mods"
+}
 // jar is disabled above; only the shaded artifact may own production reobfuscation.
 tasks.reobfJar.enabled = false
 tasks.assemble.dependsOn("reobfShadowJar")
