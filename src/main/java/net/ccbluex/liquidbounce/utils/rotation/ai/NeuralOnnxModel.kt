@@ -7,13 +7,12 @@ package net.ccbluex.liquidbounce.utils.rotation.ai
 
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
-import ai.onnxruntime.OrtException
+import ai.onnxruntime.OnnxJavaType
+import ai.onnxruntime.TensorInfo
 import ai.onnxruntime.OrtSession
 import ai.onnxruntime.OrtSession.SessionOptions
 import java.io.File
-import java.io.IOException
 import java.nio.FloatBuffer
-import java.nio.file.Files
 import java.util.Collections
 
 class NeuralOnnxModel(file: File) {
@@ -28,62 +27,76 @@ class NeuralOnnxModel(file: File) {
 
     fun getLoadError(): String? = loadError
 
+    private lateinit var inputName: String
+    private lateinit var shape: LongArray
+
     init {
         if (!OnnxRuntimeProbe.isAvailable) {
             loadError = OnnxRuntimeProbe.statusMessage
         } else {
             try {
-                val bytes = Files.readAllBytes(file.toPath())
                 val env = OrtEnvironment.getEnvironment()
-                val options = SessionOptions().apply {
-                    setIntraOpNumThreads(1)
-                    setOptimizationLevel(SessionOptions.OptLevel.ALL_OPT)
+                val loaded = SessionOptions().use { options ->
+                    options.setIntraOpNumThreads(1)
+                    options.setOptimizationLevel(SessionOptions.OptLevel.ALL_OPT)
+                    env.createSession(modelPath, options)
                 }
-                val loadedSession = env.createSession(bytes, options)
+                session = loaded
                 environment = env
-                session = loadedSession
-            } catch (error: UnsatisfiedLinkError) {
-                loadError = "ONNX Runtime native library failed to load: ${error.message}"
-            } catch (error: OrtException) {
-                loadError = "OrtException while creating session: ${error.message}"
-            } catch (error: IOException) {
-                loadError = "IO error reading model file: ${error.message}"
+                val input = loaded.inputInfo.values.singleOrNull()
+                    ?: error("Expected one ONNX input")
+                inputName = input.name
+                val tensor = input.info as? TensorInfo ?: error("Expected a tensor input")
+                require(tensor.type == OnnxJavaType.FLOAT) { "Expected float32 input" }
+                val dims = tensor.shape
+                shape = when (dims.size) {
+                    3 -> longArrayOf(1, 10, 28)
+                    2 -> longArrayOf(1, 280)
+                    else -> error("Expected [1,10,28] or [1,280] input")
+                }
+                require(dims.indices.all { dims[it] < 0 || dims[it] == shape[it] }) {
+                    "Unsupported input shape " + dims.contentToString()
+                }
+                val output = loaded.outputInfo.values.firstOrNull()?.info as? TensorInfo
+                require(output?.type == OnnxJavaType.FLOAT && output.shape.size in 1..3 &&
+                    output.shape.last().let { it == 2L || it < 0 }) { "Expected a float32 yaw/pitch output" }
+            } catch (error: Exception) {
+                fail(error)
+            } catch (error: LinkageError) {
+                fail(error)
             }
         }
     }
 
-    fun runInference(features: FloatArray, inputShape: LongArray): FloatArray? {
+    fun runInference(features: FloatArray): FloatArray? {
         val activeSession = session ?: return null
-        val activeEnvironment = environment ?: return null
-
-        var inputTensor: OnnxTensor? = null
-        var result: OrtSession.Result? = null
+        val env = environment ?: return null
+        if (features.any { !it.isFinite() }) return null
         return try {
-            inputTensor = OnnxTensor.createTensor(activeEnvironment, FloatBuffer.wrap(features), inputShape)
-            result = activeSession.run(Collections.singletonMap("features", inputTensor))
-            unwrapFloatArray(result[0].value)
-        } catch (error: OrtException) {
-            System.err.println("[NeuralRotation] Inference error: ${error.message}")
+            OnnxTensor.createTensor(env, FloatBuffer.wrap(features), shape).use { input ->
+                activeSession.run(Collections.singletonMap(inputName, input)).use { result ->
+                    var value = result[0].value
+                    while (value is Array<*>) value = value.lastOrNull()
+                    require(value is FloatArray && value.size == 2 && value.all { it.isFinite() }) {
+                        "Expected two finite rotation values"
+                    }
+                    value
+                }
+            }
+        } catch (error: Exception) {
+            fail(error)
             null
-        } finally {
-            result?.close()
-            inputTensor?.close()
         }
+    }
+
+    private fun fail(error: Throwable) {
+        loadError = "ONNX " + (error.message ?: error.javaClass.simpleName)
+        close()
     }
 
     fun close() {
-        runCatching {
-            session?.close()
-        }
+        runCatching { session?.close() }
         session = null
-    }
-
-    private fun unwrapFloatArray(value: Any?): FloatArray {
-        var current: Any? = value
-        while (current is Array<*>) {
-            current = current.firstOrNull() ?: return FloatArray(0)
-        }
-        return current as? FloatArray
-            ?: error("Unexpected ONNX output type: ${current?.javaClass?.name ?: "null"}")
+        environment = null
     }
 }

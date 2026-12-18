@@ -14,7 +14,13 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /** One daemon per catalog. The callback runs off the game thread and publishes an immutable snapshot. */
-class DirectoryWatchService(folder: File, private val refresh: () -> Unit) : Closeable {
+class DirectoryWatchService(
+    folder: File,
+    private val extensions: Set<String>,
+    private val refresh: () -> Unit
+) : Closeable {
+    constructor(folder: File, refresh: () -> Unit) : this(folder, setOf("json"), refresh)
+
     private val path = Files.createDirectories(folder.toPath())
     private val watcher = path.fileSystem.newWatchService()
     @Volatile private var running = true
@@ -31,7 +37,7 @@ class DirectoryWatchService(folder: File, private val refresh: () -> Unit) : Clo
                     var changed = false
                     do {
                         val relevant = key.pollEvents().any {
-                            it.kind() == OVERFLOW || it.context().toString().endsWith(".json", true)
+                            it.kind() == OVERFLOW || it.context().toString().substringAfterLast('.', "").lowercase() in extensions
                         }
                         changed = changed || relevant
                         if (!key.reset()) return@thread

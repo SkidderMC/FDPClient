@@ -8,6 +8,7 @@ package net.ccbluex.liquidbounce
 import com.formdev.flatlaf.themes.FlatMacLightLaf
 import kotlinx.coroutines.future.future
 import kotlinx.coroutines.launch
+import net.ccbluex.liquidbounce.features.module.modules.combat.AiAim
 import net.ccbluex.liquidbounce.utils.timing.RecordedClicks
 import net.ccbluex.liquidbounce.config.ConfigSystem
 import net.ccbluex.liquidbounce.event.ClientShutdownEvent
@@ -243,6 +244,7 @@ object FDPClient {
             }
 
             // Load configs
+            runCatching { AiAim.discoverModels() }.onFailure { LOGGER.warn("Cannot list ONNX models", it) }
             runCatching { RecordedClicks.start(FileManager.dir.resolve("click-patterns")) }
             .onFailure { LOGGER.warn("Could not start the click pattern catalog", it) }
         loadAllConfigs()
@@ -327,6 +329,7 @@ object FDPClient {
     fun stopClient() {
         // Call client shutdown
         eventManager.call(ClientShutdownEvent)
+        runCatching { AiAim.closeModels() }.onFailure { LOGGER.warn("Cannot close ONNX models", it) }
         runCatching { RecordedClicks.close() }.onFailure { LOGGER.warn("Failed to close recorded clicks", it) }
 
         // Stop all CoroutineScopes

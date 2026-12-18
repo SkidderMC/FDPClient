@@ -84,7 +84,15 @@ class RotationFeatureScaler private constructor(
                     method = parseMethod(obj.get("method").asString),
                     lo = obj.get("lo").asFloat,
                     hi = obj.get("hi").asFloat,
-                )
+                ).also { spec ->
+                    require(spec.lo.isFinite() && spec.hi.isFinite()) { "Non-finite limits for " + spec.name }
+                    when (spec.method) {
+                        FeatureScalingMethod.MINMAX -> require(spec.hi > spec.lo && (spec.hi - spec.lo).isFinite())
+                        FeatureScalingMethod.CLAMP -> require(spec.hi >= spec.lo)
+                        FeatureScalingMethod.DIVIDE -> require(spec.lo != 0f)
+                        FeatureScalingMethod.IDENTITY -> Unit
+                    }
+                }
             }
         }
 

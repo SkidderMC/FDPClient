@@ -13,8 +13,9 @@ import java.io.File
  */
 class NeuralModelRegistry {
 
+    private data class PairFiles(val model: File, val normalization: File)
     private var modelsDir: File? = null
-    private val modelNames = mutableListOf<String>()
+    private var models: Map<String, PairFiles> = emptyMap()
 
     fun setModelsDirectory(directory: File) {
         modelsDir = directory
@@ -22,36 +23,24 @@ class NeuralModelRegistry {
     }
 
     fun getModelsDir(): File? = modelsDir
-
-    fun getModelNames(): List<String> = modelNames.toList()
+    fun getModelNames(): List<String> = models.keys.toList()
 
     fun refresh() {
-        modelNames.clear()
-        val directory = modelsDir
-        if (directory == null || !directory.isDirectory) {
-            return
+        val files = modelsDir?.listFiles().orEmpty().filter { it.isFile }.sortedBy { it.name }
+        val normalizations = files.filter { it.extension.equals("json", true) }
+            .associateBy { it.nameWithoutExtension.lowercase() }
+        val pairs = sortedMapOf<String, PairFiles>(String.CASE_INSENSITIVE_ORDER)
+        for (model in files) {
+            val name = model.nameWithoutExtension
+            if (!model.extension.equals("onnx", true) || name.isBlank() || name.equals("None", true)) continue
+            val json = normalizations[name.lowercase()] ?: continue
+            pairs[name] = PairFiles(model, json)
         }
-        directory.listFiles { _, name -> name.endsWith(".onnx", ignoreCase = true) }
-            ?.forEach { modelFile ->
-                val baseName = modelFile.name.removeSuffix(".onnx")
-                val normalization = File(directory, "$baseName.json")
-                if (normalization.isFile) {
-                    modelNames += baseName
-                }
-            }
-        modelNames.sort()
+        models = pairs
     }
 
-    fun getModelFile(name: String): File {
-        val directory = modelsDir ?: error("models directory not set")
-        return File(directory, "$name.onnx")
-    }
-
-    fun getNormalizationFile(name: String): File {
-        val directory = modelsDir ?: error("models directory not set")
-        return File(directory, "$name.json")
-    }
-
-    fun displayChoices(): Array<String> =
-        if (modelNames.isEmpty()) arrayOf("None") else modelNames.toTypedArray()
+    fun contains(name: String) = name in models
+    fun getModelFile(name: String) = models.getValue(name).model
+    fun getNormalizationFile(name: String) = models.getValue(name).normalization
+    fun displayChoices(): Array<String> = (listOf("None") + models.keys).toTypedArray()
 }

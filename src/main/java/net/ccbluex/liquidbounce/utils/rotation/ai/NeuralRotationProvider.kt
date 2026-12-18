@@ -19,7 +19,7 @@ object NeuralRotationProvider : MinecraftInstance {
 
     private var predictor: NeuralRotationPredictor? = null
     private var loadedModelName: String? = null
-    private var lastStatus: String = OnnxRuntimeProbe.statusMessage
+    private var lastStatus: String = "no model selected"
 
     fun status(): String = when {
         predictor?.isReady() == true -> "ready ($loadedModelName)"
@@ -33,11 +33,12 @@ object NeuralRotationProvider : MinecraftInstance {
         if (!modelsDirectory.exists()) {
             modelsDirectory.mkdirs()
         }
+        unloadModel()
         registry.setModelsDirectory(modelsDirectory)
         lastStatus = if (registry.getModelNames().isEmpty()) {
             "no paired .onnx/.json models in ${modelsDirectory.absolutePath}"
         } else {
-            OnnxRuntimeProbe.statusMessage
+            "no model selected"
         }
     }
 
@@ -47,11 +48,17 @@ object NeuralRotationProvider : MinecraftInstance {
             return
         }
 
-        if (loadedModelName == modelName && predictor?.isReady() == true) {
+        if (loadedModelName == modelName) {
             return
         }
 
         unloadModel()
+        // Retry on a catalog change or an explicit refresh, never on every frame of a broken file.
+        loadedModelName = modelName
+        if (!registry.contains(modelName)) {
+            lastStatus = "unknown model: $modelName"
+            return
+        }
         val modelFile = registry.getModelFile(modelName)
         val normalizationFile = registry.getNormalizationFile(modelName)
         if (!modelFile.isFile || !normalizationFile.isFile) {
@@ -61,7 +68,6 @@ object NeuralRotationProvider : MinecraftInstance {
 
         val loaded = NeuralRotationPredictor(modelFile, normalizationFile)
         predictor = loaded
-        loadedModelName = modelName
         lastStatus = if (loaded.isReady()) {
             "ready ($modelName)"
         } else {

@@ -25,7 +25,9 @@ import net.ccbluex.liquidbounce.utils.rotation.RotationUtils.performAngleChange
 import net.ccbluex.liquidbounce.utils.rotation.RotationUtils.rotationDifference
 import net.ccbluex.liquidbounce.utils.rotation.ai.NeuralRotationProvider
 import net.minecraft.entity.EntityLivingBase
+import net.ccbluex.liquidbounce.utils.io.DirectoryWatchService
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 object AiAim : Module("AiAim", Category.COMBAT, Category.SubCategory.COMBAT_LEGIT) {
 
@@ -66,19 +68,31 @@ object AiAim : Module("AiAim", Category.COMBAT, Category.SubCategory.COMBAT_LEGI
     }
 
     private var lastTarget: EntityLivingBase? = null
-    private var needsRefresh = true
+    private val needsRefresh = AtomicBoolean()
+    private var watcher: DirectoryWatchService? = null
     private var lastPrintedStatus: String? = null
 
-    override fun onEnable() {
-        needsRefresh = true
+    fun discoverModels() {
         NeuralRotationProvider.refreshModels(modelsDirectory)
         syncModelChoices()
+    }
+
+    override fun onEnable() {
+        watcher = runCatching {
+            DirectoryWatchService(modelsDirectory, setOf("onnx", "json")) { needsRefresh.set(true) }
+        }.getOrNull()
+        discoverModels()
         NeuralRotationProvider.ensureModelLoaded(model)
     }
 
-    override fun onDisable() {
+    fun closeModels() {
+        watcher?.close()
+        watcher = null
         NeuralRotationProvider.unloadModel()
-        NeuralRotationProvider.resetPredictor()
+    }
+
+    override fun onDisable() {
+        closeModels()
         lastTarget = null
         RotationUtils.aimTargetEntity = null
     }
@@ -88,13 +102,11 @@ object AiAim : Module("AiAim", Category.COMBAT, Category.SubCategory.COMBAT_LEGI
             return@handler
         }
 
-        if (refreshModels || needsRefresh) {
-            needsRefresh = false
+        if (needsRefresh.getAndSet(false) || refreshModels) {
             if (refreshModels) {
                 refreshModelsValue.set(false)
             }
-            NeuralRotationProvider.refreshModels(modelsDirectory)
-            syncModelChoices()
+            discoverModels()
         }
 
         NeuralRotationProvider.ensureModelLoaded(model)

@@ -10,7 +10,6 @@ import net.ccbluex.liquidbounce.utils.rotation.RotationUtils
 import net.minecraft.client.entity.EntityPlayerSP
 import net.minecraft.entity.EntityLivingBase
 import java.io.File
-import java.io.IOException
 
 class NeuralRotationPredictor(modelFile: File, normalizationFile: File) {
 
@@ -20,7 +19,6 @@ class NeuralRotationPredictor(modelFile: File, normalizationFile: File) {
     }
 
     private var loadError: String? = null
-    private val inputShape = longArrayOf(1, SEQUENCE_LENGTH.toLong(), FEATURE_COUNT.toLong())
     private val frameBuffer = FeatureFrameRingBuffer(SEQUENCE_LENGTH, FEATURE_COUNT)
     private val featureState = RotationFeatureState()
     private val scaler: RotationFeatureScaler?
@@ -31,8 +29,12 @@ class NeuralRotationPredictor(modelFile: File, normalizationFile: File) {
     init {
         var loadedScaler: RotationFeatureScaler? = null
         try {
-            loadedScaler = RotationFeatureScaler.fromFile(normalizationFile)
-        } catch (error: IOException) {
+            loadedScaler = RotationFeatureScaler.fromFile(normalizationFile).also {
+                require(it.getFeatureCount() == FEATURE_COUNT && it.getTargetCount() == 2) {
+                    "Expected $FEATURE_COUNT features and 2 targets"
+                }
+            }
+        } catch (error: Exception) {
             loadError = "failed to load normalization: ${error.message}"
         }
         scaler = loadedScaler
@@ -73,14 +75,14 @@ class NeuralRotationPredictor(modelFile: File, normalizationFile: File) {
         activeScaler.normalizeInPlace(features)
         frameBuffer.push(features)
 
-        val output = model.runInference(frameBuffer.toFlatArray(), inputShape) ?: return null
+        val output = model.runInference(frameBuffer.toFlatArray()) ?: return null
         if (output.size != 2) {
             return null
         }
 
         val yawDelta = activeScaler.denormalizeTarget(0, output[0]).coerceIn(-maxYawDelta, maxYawDelta)
         val pitchDelta = activeScaler.denormalizeTarget(1, output[1]).coerceIn(-maxPitchDelta, maxPitchDelta)
-        return Rotation(yawDelta, pitchDelta)
+        return if (yawDelta.isFinite() && pitchDelta.isFinite()) Rotation(yawDelta, pitchDelta) else null
     }
 
     fun recordRotationDelta(yawDelta: Float, pitchDelta: Float) {
