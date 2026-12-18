@@ -1,62 +1,44 @@
 <script lang="ts">
     import {flip} from "svelte/animate";
+    import {onDestroy} from "svelte";
     import {listen} from "../../../../integration/ws";
     import {fly} from "svelte/transition";
     import Notification from "./Notification.svelte";
-    import type {NotificationEvent} from "../../../../integration/events";
+    import {addNotification, liveNotifications, type ActiveNotification} from "./notification_queue";
 
     export let settings: { [name: string]: any } = {};
 
-    interface TNotification {
-        animationKey: number;
-        id: number;
-        title: string;
-        severity: string;
-        message: string;
+    let notifications: ActiveNotification[] = [];
+    let nextKey = 0;
+    let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+
+    function scheduleExpiry() {
+        clearTimeout(expiryTimer);
+        if (notifications.length === 0) return;
+
+        const expiresAt = Math.min(...notifications.map((notification) => notification.expiresAt));
+        expiryTimer = setTimeout(() => {
+            notifications = liveNotifications(notifications, performance.now());
+            scheduleExpiry();
+        }, Math.max(0, Math.ceil(expiresAt - performance.now())));
     }
 
-    let notifications: TNotification[] = [];
+    onDestroy(() => clearTimeout(expiryTimer));
 
-    function addNotification(title: string, message: string, severity: string) {
-        let animationKey = Date.now();
-        const id = animationKey;
-
-        if (severity === "ENABLED" || severity === "DISABLED") {
-            // Check if there still exists an enable/disable notification for the same module
-            const index = notifications.findIndex((n) => n.message === message)
-            if (index !== -1) {
-                // Set the id of the new notification to the old notification's id.
-                // This will make svelte able to animate it correctly
-                animationKey = notifications[index].animationKey;
-
-                // Remove the old notification
-                notifications.splice(index, 1);
-            }
-        }
-
-        notifications = [
-            {animationKey, id, title, message, severity},
-            ...notifications,
-        ];
-        
-        setTimeout(() => {
-            notifications = notifications.filter((n) => n.id !== id);
-        }, settings.duration ?? 3000);
-    }
-
-    listen("notification", (e: NotificationEvent) => {
-        addNotification(e.title, e.message, e.severity);
+    listen("notification", (event) => {
+        notifications = addNotification(notifications, event, ++nextKey, performance.now(), settings.duration ?? 3000);
+        scheduleExpiry();
     });
 </script>
 
 <div class="notifications" class:align-left={settings.position === "Left"} style="--notification-background-color: {settings.background === 'None' ? 'transparent' : 'var(--effects-background-color)'}">
-    {#each notifications as {title, message, severity, animationKey} (animationKey)}
+    {#each notifications as {title, message, severity, animationKey, count} (animationKey)}
         <div
                 animate:flip={{ duration: 200 }}
                 in:fly={{ x: 30, duration: 200 }}
                 out:fly={{ x: 30, duration: 200 }}
         >
-            <Notification {title} {message} {severity}/>
+            <Notification {title} {message} {severity} {count}/>
         </div>
     {/each}
 </div>

@@ -162,7 +162,7 @@ export interface OverlayMessageEvent {
 export interface NotificationEvent {
     title: string;
     message: string;
-    severity: "INFO" | "SUCCESS" | "ERROR" | "ENABLED" | "DISABLED";
+    severity: "INFO" | "SUCCESS" | "WARNING" | "ERROR" | "ENABLED" | "DISABLED";
 }
 
 export interface KeyEvent {

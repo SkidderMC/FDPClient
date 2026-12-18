@@ -5,6 +5,7 @@
  */
 package net.ccbluex.liquidbounce.ui.client.hud
 
+import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.nextgen.UiEventSocket
 import net.ccbluex.liquidbounce.ui.client.hud.designer.GuiHudDesigner
 import net.ccbluex.liquidbounce.ui.client.hud.element.Element
 import net.ccbluex.liquidbounce.ui.client.hud.element.ElementInfo
@@ -25,6 +26,11 @@ object HUD : MinecraftInstance {
 
   val elements = mutableListOf<Element>()
   val notifications = CopyOnWriteArrayList<Notification>()
+  private val notificationLock = Any()
+  private const val MAX_NOTIFICATIONS = 20
+
+  @Volatile
+  private var hasNotificationElement = false
 
   val ELEMENTS_CLASSES = ClassUtils.resolvePackage("${HUD::class.java.`package`.name}.element.elements", Element::class.java)
     .toTypedArray()
@@ -36,6 +42,7 @@ object HUD : MinecraftInstance {
 
   /** Create default HUD */
   fun setDefault() {
+    hasNotificationElement = false
     elements.clear()
 
     addElement(Watermark())
@@ -153,6 +160,7 @@ object HUD : MinecraftInstance {
   /** Add [element] to HUD */
   fun addElement(element: Element): HUD {
     elements += element
+    if (element is Notifications) hasNotificationElement = true
 
     elements.sortBy { -it.info.priority }
 
@@ -168,20 +176,49 @@ object HUD : MinecraftInstance {
 
     element.destroyElement()
     elements.remove(element)
+    if (element is Notifications) hasNotificationElement = elements.any { it is Notifications }
     return this
   }
 
   /** Clear all elements */
   fun clearElements() {
+    hasNotificationElement = false
     for (element in elements) element.destroyElement()
 
     elements.clear()
   }
 
-  /** Add [notification] */
-  fun addNotification(notification: Notification) =
-    elements.any { it is Notifications } && notifications.add(notification)
+  /** Add [notification] or renew an identical notice that is still active. */
+  fun addNotification(notification: Notification): Boolean {
+    val accepted = synchronized(notificationLock) {
+      if (!hasNotificationElement) {
+        false
+      } else {
+        val now = Notification.nowMillis()
+        if (notifications.asReversed().none { it.mergeIfActive(notification, now) }) {
+          // A caller may reoffer the same instance after expiry; don't give it two rows.
+          notifications.remove(notification)
+          notification.onEnqueued(now)
+          notifications.add(notification)
+          if (notifications.size > MAX_NOTIFICATIONS) notifications.removeAt(0)
+        }
+        true
+      }
+    }
 
-  /** Remove [notification] */
-  fun removeNotification(notification: Notification) = notifications.remove(notification)
+    // Browser-side grouping is independent of whether the native HUD element is present.
+    UiEventSocket.publishHudNotification(notification.title, notification.content, notification.type.name)
+    return accepted
+  }
+
+  /** Remove [notification] explicitly. */
+  fun removeNotification(notification: Notification) = synchronized(notificationLock) {
+    notifications.remove(notification)
+  }
+
+  internal fun removeFinishedNotification(notification: Notification) {
+    synchronized(notificationLock) {
+      if (notification.isFinished(Notification.nowMillis())) notifications.remove(notification)
+    }
+  }
 }

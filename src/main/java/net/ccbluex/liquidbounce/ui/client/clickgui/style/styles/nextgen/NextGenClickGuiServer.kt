@@ -23,6 +23,7 @@ object NextGenClickGuiServer {
 
     private var server: HttpServer? = null
     private var executor: ExecutorService? = null
+    @Volatile
     private var serverPort = -1
 
     val port: Int

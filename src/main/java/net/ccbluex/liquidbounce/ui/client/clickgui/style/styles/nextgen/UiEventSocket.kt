@@ -162,12 +162,31 @@ object UiEventSocket : Listenable {
 
     fun publish(name: String, event: JsonObject = JsonObject()) {
         if (clients.isEmpty()) return
-        val message = GsonProfiles.interop.toJson(JsonObject().apply {
+        val message = eventMessage(name, event)
+        clients.forEach { it.offer(message) }
+    }
+
+    /** Toast text is for the bundled HUD origin, not every subscriber on loopback. */
+    fun publishHudNotification(title: String, message: String, severity: String) {
+        val port = NextGenClickGuiServer.port
+        if (port <= 0 || clients.isEmpty()) return
+        val origin = "http://localhost:$port"
+        val subscribers = clients.filter { it.origin == origin }
+        if (subscribers.isEmpty()) return
+        val event = JsonObject().apply {
+            addProperty("title", title)
+            addProperty("message", message)
+            addProperty("severity", severity)
+        }
+        val payload = eventMessage("notification", event)
+        subscribers.forEach { it.offer(payload) }
+    }
+
+    private fun eventMessage(name: String, event: JsonObject): String =
+        GsonProfiles.interop.toJson(JsonObject().apply {
             addProperty("name", name)
             add("event", event)
         })
-        clients.forEach { it.offer(message) }
-    }
 
     private fun acceptLoop(server: ServerSocket) {
         while (!server.isClosed) {
@@ -193,9 +212,9 @@ object UiEventSocket : Listenable {
             socket.soTimeout = SOCKET_TIMEOUT_MS
             val input = BufferedInputStream(socket.getInputStream())
             val output = BufferedOutputStream(socket.getOutputStream())
-            performHandshake(input, output)
+            val origin = performHandshake(input, output)
 
-            client = Client(socket, input, output)
+            client = Client(socket, input, output, origin)
             clients += client
             client.startWriter()
             client.readFrames()
@@ -211,7 +230,7 @@ object UiEventSocket : Listenable {
         }
     }
 
-    private fun performHandshake(input: BufferedInputStream, output: BufferedOutputStream) {
+    private fun performHandshake(input: BufferedInputStream, output: BufferedOutputStream): String? {
         val headerBytes = ArrayList<Byte>(512)
         var matched = 0
         val delimiter = byteArrayOf(13, 10, 13, 10)
@@ -246,6 +265,7 @@ object UiEventSocket : Listenable {
                 "Sec-WebSocket-Accept: $accept\r\n\r\n").toByteArray(StandardCharsets.US_ASCII)
         )
         output.flush()
+        return headers["origin"]
     }
 
     private fun onChange(change: ClientChange) {
@@ -294,6 +314,7 @@ object UiEventSocket : Listenable {
         private val socket: Socket,
         private val input: BufferedInputStream,
         private val output: BufferedOutputStream,
+        val origin: String?,
     ) {
         private val closed = AtomicBoolean(false)
         private val pending = LinkedBlockingQueue<String>(MAX_PENDING_MESSAGES)

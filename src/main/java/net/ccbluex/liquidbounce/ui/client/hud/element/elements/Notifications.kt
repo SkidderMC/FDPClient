@@ -6,6 +6,8 @@
 package net.ccbluex.liquidbounce.ui.client.hud.element.elements
 
 import net.ccbluex.liquidbounce.FDPClient.hud
+import net.ccbluex.liquidbounce.ui.client.hud.NotificationGroup
+import net.ccbluex.liquidbounce.ui.client.hud.NotificationKey
 import net.ccbluex.liquidbounce.ui.client.hud.designer.GuiHudDesigner
 import net.ccbluex.liquidbounce.ui.client.hud.element.Border
 import net.ccbluex.liquidbounce.ui.client.hud.element.Element
@@ -34,7 +36,6 @@ import java.awt.Color
 import java.math.BigDecimal
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.max
 import kotlin.math.sin
 
 /**
@@ -45,11 +46,6 @@ class Notifications(
     x: Double = 0.0, y: Double = 30.0, scale: Float = 1F,
     side: Side = Side(Side.Horizontal.RIGHT, Side.Vertical.DOWN)
 ) : Element("Notifications", x, y, scale, side) {
-
-    companion object {
-        // Memory leak fix: Limit maximum notifications
-        private const val MAX_NOTIFICATIONS = 20
-    }
 
     /**
      * Example notification for CustomHUD designer
@@ -78,13 +74,16 @@ class Notifications(
      * Draw element
      */
     override fun drawElement(): Border? {
-        // Memory leak fix: Enforce notification limit
-        while (hud.notifications.size > MAX_NOTIFICATIONS) {
-            hud.notifications.removeAt(0) // Remove oldest
+        val designer = mc.currentScreen is GuiHudDesigner
+        val visible = if (designer) {
+            exampleNotification.keepPreviewVisible()
+            hud.notifications + exampleNotification
+        } else {
+            hud.notifications
         }
 
         val notificationsToRemove = mutableListOf<Notification>()
-        for ((index, notification) in hud.notifications.withIndex()) {
+        for ((index, notification) in visible.withIndex()) {
             GL11.glPushMatrix()
             val color1: Int
             val color2: Int
@@ -112,13 +111,8 @@ class Notifications(
             }
             GL11.glPopMatrix()
         }
-        notificationsToRemove.forEach { hud.notifications.remove(it) }
-        if (mc.currentScreen is GuiHudDesigner) {
-            if (!hud.notifications.contains(exampleNotification)) {
-                hud.addNotification(exampleNotification)
-            }
-            exampleNotification.fadeState = FadeState.STAY
-            exampleNotification.displayTime = System.currentTimeMillis()
+        notificationsToRemove.forEach(hud::removeFinishedNotification)
+        if (designer) {
             return when (styleValue) {
                 "IDE" -> Border(-180F, -30F, 0F, 0F)
                 "ZAVZ" -> Border(-185F, -30F, 0F, 0F)
@@ -131,38 +125,71 @@ class Notifications(
 }
 
 class Notification(
-    private val title: String,
-    private val content: String,
+    internal val title: String,
+    internal val content: String,
     val type: Type,
     val time: Int = 1500,
     private val animeTime: Int = 500
 ) {
-    val width = 100.coerceAtLeast(
-        fontSemibold35.getStringWidth(this.title).coerceAtLeast(fontSemibold35.getStringWidth(this.content)) + 12
-    )
+    val width: Int
+        get() = classicWidth(group.withCount(title))
+
     val height = 30
     private var firstYz = 0
     var x = 0f
-    private var textLength = Fonts.minecraftFont.getStringWidth(content) + 10
-    var fadeState = FadeState.IN
     private var nowY = -height
-    var displayTime = System.currentTimeMillis()
-    private var animeXTime = System.currentTimeMillis()
-    private var animeYTime = System.currentTimeMillis()
-    private var textColor = Color(255, 255, 255).rgb
+    private val animationMillis = animeTime.toLong().coerceAtLeast(0)
+    private val activeMillis = animationMillis + time.toLong().coerceAtLeast(0)
+    private val key = NotificationKey(title, content, type.name)
+    private var animeYTime = nowMillis()
+
+    @Volatile
+    private var group = NotificationGroup.start(key, animeYTime, activeMillis)
+
+    private val textColor = Color(255, 255, 255).rgb
+
+    internal fun onEnqueued(now: Long) {
+        group = NotificationGroup.start(key, now, activeMillis)
+    }
+
+    internal fun mergeIfActive(incoming: Notification, now: Long): Boolean {
+        val updated = group.repeatIfActive(incoming.key, now, incoming.activeMillis) ?: return false
+        group = updated
+        return true
+    }
+
+    internal fun isFinished(now: Long): Boolean = now >= group.expiresAt + animationMillis
+
+    internal fun keepPreviewVisible() {
+        val now = nowMillis()
+        group = NotificationGroup.start(key, now, activeMillis).copy(enteredAt = now - animationMillis)
+    }
+
+    private fun classicWidth(visibleTitle: String) =
+        maxOf(100, maxOf(fontSemibold35.getStringWidth(visibleTitle), fontSemibold35.getStringWidth(content)) + 12)
+
+    internal companion object {
+        fun nowMillis(): Long = System.nanoTime() / 1_000_000
+    }
 
     /**
      * Draw notification
      */
     fun drawNotification(index: Int, style: String, colorValue1: Int, colorValue2: Int, backgroundMode: Boolean, backgroundColor: Color): Boolean {
+        val nowTime = nowMillis()
+        val snapshot = group
+        if (nowTime >= snapshot.expiresAt + animationMillis) return true
+
         resetColor()
         glColor4f(1f, 1f, 1f, 1f)
-        val nowTime = System.currentTimeMillis()
+        val visibleTitle = snapshot.withCount(title)
         val realY = -(index + 1) * height
-        var pct = (nowTime - animeXTime) / animeTime.toDouble()
+        val animationLength = animationMillis.coerceAtLeast(1).toDouble()
+        val progress = ((nowTime - snapshot.startedAt).toFloat() /
+            (snapshot.expiresAt + animationMillis - snapshot.startedAt).coerceAtLeast(1)).coerceIn(0F, 1F)
         if (style == "CLASSIC") {
             if (nowY != realY) {
-                pct = (nowTime - animeYTime) / animeTime.toDouble()
+                var pct = (nowTime - animeYTime).coerceAtLeast(0) / animationLength
                 if (pct > 1) {
                     nowY = realY
                     pct = 1.0
@@ -172,47 +199,27 @@ class Notification(
                 animeYTime = nowTime
             }
             GL11.glTranslated(0.0, nowY.toDouble(), 0.0)
-            pct = (nowTime - animeXTime) / animeTime.toDouble()
-            when (fadeState) {
-                FadeState.IN -> {
-                    if (pct > 1) {
-                        fadeState = FadeState.STAY
-                        animeXTime = nowTime
-                        pct = 1.0
-                    }
-                }
-                FadeState.STAY -> {
-                    pct = 1.0
-                    if ((nowTime - animeXTime) > time) {
-                        fadeState = FadeState.OUT
-                        animeXTime = nowTime
-                    }
-                }
-                FadeState.OUT -> {
-                    if (pct > 1) {
-                        fadeState = FadeState.END
-                        animeXTime = nowTime
-                        pct = 1.0
-                    }
-                }
-                FadeState.END -> {
-                    return true
-                }
-            }
+            val width = classicWidth(visibleTitle)
             drawRect(0F, 0F, width.toFloat(), height.toFloat(), if (backgroundMode) backgroundColor.rgb else Color(0, 0, 0, 150).rgb)
             drawShadowWithCustomAlpha(0F, 0F, width.toFloat(), height.toFloat(), 240f)
             drawRect(
                 0F,
                 height - 2F,
-                max(width - width * ((nowTime - displayTime) / (animeTime * 2F + time)), 0F),
+                width * (1F - progress),
                 height.toFloat(),
                 type.renderColor
             )
-            fontSemibold35.drawString(title, 4F, 4F, textColor, false)
+            fontSemibold35.drawString(visibleTitle, 4F, 4F, textColor, false)
             fontSemibold35.drawString(content, 4F, 17F, textColor, false)
         }
         if (style == "IDE") {
+            val visibleContent = snapshot.withCount(content)
+            val textLength = maxOf(
+                Fonts.minecraftFont.getStringWidth(visibleContent),
+                Fonts.minecraftFont.getStringWidth("IDE Information:")
+            ) + 10
             if (nowY != realY) {
+                var pct = (nowTime - animeYTime).coerceAtLeast(0) / animationLength
                 if (pct > 1) {
                     nowY = realY
                     pct = 1.0
@@ -222,29 +229,6 @@ class Notification(
                 animeYTime = nowTime
             }
             GL11.glTranslated(0.0, nowY.toDouble(), 0.0)
-            when (fadeState) {
-                FadeState.IN -> {
-                    if (pct > 1) {
-                        fadeState = FadeState.STAY
-                        animeXTime = nowTime
-                    }
-                }
-                FadeState.STAY -> {
-                    if ((nowTime - animeXTime) > time) {
-                        fadeState = FadeState.OUT
-                        animeXTime = nowTime
-                    }
-                }
-                FadeState.OUT -> {
-                    if (pct > 1) {
-                        fadeState = FadeState.END
-                        animeXTime = nowTime
-                    }
-                }
-                FadeState.END -> {
-                    return true
-                }
-            }
             val y = firstYz
             val kek = -x - 1 - 20F
             resetColor()
@@ -323,12 +307,12 @@ class Notification(
             RenderUtils.drawImage(pn, -textLength - 11, -y + 2, 7, 7)
             GlStateManager.enableAlpha()
             GL11.glPopMatrix()
-            Fonts.minecraftFont.drawStringWithShadow(content, -textLength.toFloat() - 1, -y.toFloat() + 15, -1)
+            Fonts.minecraftFont.drawStringWithShadow(visibleContent, -textLength.toFloat() - 1, -y.toFloat() + 15, -1)
         }
         if (style == "ZAVZ") {
-            val width = 100.coerceAtLeast((fontSemibold35.getStringWidth(this.content)) + 70)
+            val width = maxOf(100, fontSFUI40.getStringWidth(visibleTitle) + 40, fontSFUI35.getStringWidth(content) + 70)
             if (nowY != realY) {
-                var pct = (nowTime - animeYTime) / animeTime.toDouble()
+                var pct = (nowTime - animeYTime).coerceAtLeast(0) / animationLength
                 if (pct > 1) {
                     nowY = realY
                     pct = 1.0
@@ -340,34 +324,14 @@ class Notification(
                 animeYTime = nowTime
             }
             GL11.glTranslated(0.0, nowY.toDouble(), 0.0)
-            var pct = (nowTime - animeXTime) / animeTime.toDouble()
-            when (fadeState) {
-                FadeState.IN -> {
-                    if (pct > 1) {
-                        fadeState = FadeState.STAY
-                        animeXTime = nowTime
-                        pct = 1.0
-                    }
-                    pct = easeOutBackNotify(pct)
-                }
-                FadeState.STAY -> {
-                    pct = 1.0
-                    if ((nowTime - animeXTime) > time) {
-                        fadeState = FadeState.OUT
-                        animeXTime = nowTime
-                    }
-                }
-                FadeState.OUT -> {
-                    if (pct > 1) {
-                        fadeState = FadeState.END
-                        animeXTime = nowTime
-                        pct = 1.0
-                    }
-                    pct = 1 - easeInBackNotify(pct)
-                }
-                FadeState.END -> {
-                    return true
-                }
+            val pct = when {
+                nowTime >= snapshot.expiresAt -> 1 - easeInBackNotify(
+                    ((nowTime - snapshot.expiresAt) / animationLength).coerceIn(0.0, 1.0)
+                )
+                nowTime - snapshot.enteredAt < animationMillis -> easeOutBackNotify(
+                    ((nowTime - snapshot.enteredAt) / animationLength).coerceIn(0.0, 1.0)
+                )
+                else -> 1.0
             }
             GL11.glScaled(pct, pct, pct)
             GL11.glTranslatef(-width.toFloat(), -height.toFloat() + 30, 0F)
@@ -412,7 +376,7 @@ class Notification(
             RenderUtils.drawGradientSideways(
                 1.0,
                 height.toFloat() + 0.0,
-                width * ((nowTime - displayTime) / (animeTime * 2F + time)) + 0.0,
+                width * progress + 0.0,
                 height.toFloat() + 2.0,
                 colorValue1,
                 colorValue2
@@ -432,9 +396,9 @@ class Notification(
                     fontNovoAngularIcon85.drawString("M", 8F, 10F, 0)
                 }
             }
-            fontSFUI40.drawString(title, 34F, 4F, -1)
+            fontSFUI40.drawString(visibleTitle, 34F, 4F, -1)
             fontSFUI35.drawString(
-                "$content  (" + BigDecimal(((time - time * ((nowTime - displayTime) / (animeTime * 2F + time))) / 1000).toDouble()).setScale(
+                "$content  (" + BigDecimal((time.coerceAtLeast(0) * (1F - progress) / 1000).toDouble()).setScale(
                     1,
                     BigDecimal.ROUND_HALF_UP
                 ).toString() + "s)", 34F, 17F, -1
