@@ -13,6 +13,7 @@ import net.ccbluex.liquidbounce.features.module.Module
 import net.ccbluex.liquidbounce.handler.combat.CombatManager
 import net.ccbluex.liquidbounce.features.module.modules.exploit.Disabler
 import net.ccbluex.liquidbounce.features.module.modules.movement.Speed
+import net.ccbluex.liquidbounce.injection.implementations.IMixinMinecraft
 import net.ccbluex.liquidbounce.utils.attack.EntityUtils.isSelected
 import net.ccbluex.liquidbounce.utils.client.*
 import net.ccbluex.liquidbounce.utils.client.PacketUtils.sendPacket
@@ -20,7 +21,6 @@ import net.ccbluex.liquidbounce.utils.client.PacketUtils.sendPackets
 import net.ccbluex.liquidbounce.utils.extensions.*
 import net.ccbluex.liquidbounce.utils.kotlin.RandomUtils.nextFloat
 import net.ccbluex.liquidbounce.utils.kotlin.RandomUtils.nextInt
-import net.ccbluex.liquidbounce.utils.block.BlockUtils
 import net.ccbluex.liquidbounce.utils.movement.MovementUtils
 import net.ccbluex.liquidbounce.utils.movement.MovementUtils.isOnGround
 import net.ccbluex.liquidbounce.utils.movement.MovementUtils.speed
@@ -31,27 +31,24 @@ import net.ccbluex.liquidbounce.utils.timing.MSTimer
 import net.ccbluex.liquidbounce.ui.client.hud.element.elements.Notification
 import net.ccbluex.liquidbounce.ui.client.hud.element.elements.Type
 import net.minecraft.block.BlockAir
-import net.minecraft.block.material.Material
 import net.minecraft.client.settings.GameSettings
 import net.minecraft.entity.Entity
 import net.minecraft.network.Packet
 import net.minecraft.network.play.client.*
 import net.minecraft.network.play.client.C07PacketPlayerDigging.Action.STOP_DESTROY_BLOCK
 import net.minecraft.network.play.client.C0BPacketEntityAction.Action.*
-import net.minecraft.network.play.server.S02PacketChat
 import net.minecraft.network.play.server.S06PacketUpdateHealth
 import net.minecraft.network.play.server.S07PacketRespawn
 import net.minecraft.network.play.server.S08PacketPlayerPosLook
-import net.minecraft.network.play.server.S0BPacketAnimation
 import net.minecraft.network.play.server.S12PacketEntityVelocity
-import net.minecraft.network.play.server.S19PacketEntityStatus
+import net.minecraft.network.play.server.S14PacketEntity
+import net.minecraft.network.play.server.S18PacketEntityTeleport
+import net.minecraft.network.play.server.S1CPacketEntityMetadata
 import net.minecraft.network.play.server.S27PacketExplosion
 import net.minecraft.network.play.server.S32PacketConfirmTransaction
-import net.minecraft.network.play.server.S40PacketDisconnect
 import net.minecraft.util.AxisAlignedBB
 import net.minecraft.util.BlockPos
 import net.minecraft.util.EnumFacing.DOWN
-import net.minecraft.util.EnumFacing.UP
 import net.minecraft.util.MathHelper
 import net.minecraft.util.Vec3
 import kotlin.collections.component1
@@ -59,7 +56,6 @@ import kotlin.collections.component2
 import kotlin.collections.set
 import kotlin.math.abs
 import kotlin.math.atan2
-import kotlin.math.cos
 import kotlin.math.sqrt
 import kotlin.math.sin
 
@@ -71,10 +67,7 @@ private val VELOCITY_MODES = arrayOf(
     "Hypixel", "HypixelAir", "HypixelBoost",
     "Click", "BlocksMC", "GrimVertical", "AttackReduce", "Spoof", "Tick", "AAC4Reduce", "AAC5Reduce",
     "AAC5.2.0", "AAC5.2.0Combat", "Cancel", "Minemen", "Phase", "SideStrafe", "Polar", "Sentinel",
-    "Watchdog",
-    "Grim117", "Intave13", "IntavePolarFlag", "PolarBlock", "Karhu", "Fence", "Ladder",
-    "BoundingBox", "Push", "PushGround", "Water", "SafeWalk",
-    "Basic", "HypixelTest", "OldMinemen"
+    "Watchdog"
 )
 
 /**
@@ -85,9 +78,6 @@ private val VELOCITY_MODES = arrayOf(
  */
 object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBAT_RAGE) {
 
-    /**
-     * OPTIONS
-     */
     private val antiCheatValue = choices(
         "AntiCheat", arrayOf("Auto", "All", "NCP", "AAC", "Grim", "Vulcan", "Watchdog", "Verus", "Matrix", "Intave", "Spartan", "Polar"), "Auto"
     ).onChanged { refreshModeChoices(force = true) }
@@ -98,11 +88,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         .describe("Knockback method. Legacy modes outside the selected profile are not presented as bypasses.")
     private val mode by modeValue
 
-    /**
-     * Single entry point for the Watchdog mode. Every option gate and handler asks this instead of
-     * comparing the mode string itself, so the mode cannot be half-applied by a comparison that was
-     * missed somewhere.
-     */
     private val isWatchdogMode
         get() = mode.equals("Watchdog", true)
 
@@ -114,26 +99,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         .describe("Horizontal knockback multiplier.")
     private val vertical by float("Vertical", 0F, -1F..1F) { mode in arrayOf("Simple", "Legit", "Tick") }
         .describe("Vertical knockback multiplier.")
-    private val basicXzAir by float("BasicXZAir", 0f, -100f..100f) { mode == "Basic" }
-        .describe("Air horizontal knockback percent for Basic.")
-    private val basicYAir by float("BasicYAir", 0f, -100f..100f) { mode == "Basic" }
-        .describe("Air vertical knockback percent for Basic.")
-    private val basicCancelAir by boolean("BasicCancelAir", true) { mode == "Basic" }
-        .describe("Zero an air axis when its Basic percent is 0.")
-    private val basicXzGround by float("BasicXZGround", 0f, -100f..100f) { mode == "Basic" }
-        .describe("Ground horizontal knockback percent for Basic.")
-    private val basicYGround by float("BasicYGround", 0f, -100f..100f) { mode == "Basic" }
-        .describe("Ground vertical knockback percent for Basic.")
-    private val basicCancelGround by boolean("BasicCancelGround", true) { mode == "Basic" }
-        .describe("Zero a ground axis when its Basic percent is 0.")
-    private val basicExplosion by boolean("BasicExplosion", true) { mode == "Basic" }
-        .describe("Also scale explosion knockback in Basic.")
-    private val basicIntervals by boolean("BasicIntervals", false) { mode == "Basic" }
-        .describe("Only modify every Nth Basic knockback packet.")
-    private val basicIntervalVelocity by int("BasicIntervalVelocity", 1, 1..10) { mode == "Basic" && basicIntervals }
-        .describe("Velocity packet interval for Basic.")
-    private val basicIntervalExplosion by int("BasicIntervalExplosion", 1, 1..10) { mode == "Basic" && basicIntervals && basicExplosion }
-        .describe("Explosion packet interval for Basic.")
     private val onlyGround by boolean("OnlyGround", false)
         .describe("Only modify knockback while on the ground.")
     private val onlyCombat by boolean("OnlyCombat", false)
@@ -221,13 +186,7 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     // Memory leak fix: Limit maximum packet queue size
     private const val MAX_PACKET_QUEUE = 100
 
-    // Watchdog: upper bound of the held backlog. A hold can never outlive the air window, so this
-    // only ever trips when the server floods the client, and it keeps the queue from growing into
-    // a multi-second packet stall.
-    private const val MAX_WATCHDOG_HELD_PACKETS = 64
-
-    // Watchdog: how long a jump-reset opportunity is kept before it is dropped.
-    private const val JUMP_HOLD_TICKS = 14
+    private const val MAX_WATCHDOG_HELD_PACKETS = 8192
 
     // IntaveReduce
     private val reduceFactor by float("Factor", 0.6f, 0.6f..1f) { mode == "IntaveReduce" }
@@ -291,8 +250,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     private val simplePingScaleAmount by float("SimplePingScaleAmount", 0.25f, 0f..1f) { mode == "Simple" && simplePingScale }
         .describe("How strongly latency relaxes the reduction (0 = off, 1 = full).")
 
-    // TODO: Could this be useful in other modes? (Jump?)
-    // Limits
     private val limitMaxMotionValue = boolean("LimitMaxMotion", false) { mode == "Simple" }
         .describe("Cap maximum knockback motion in Simple mode.")
     private val maxXZMotion by float("MaxXZMotion", 0.4f, 0f..1.9f) { limitMaxMotionValue.isActive() }
@@ -320,7 +277,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     private val via by boolean("Via", true) { mode == "GrimVertical" && (grimVerticalMode == "Vertical" || grimVerticalMode == "Reduce") }
         .describe("Send the attack before the swing animation.")
 
-
     //0.00075 is added silently
 
     // Vanilla XZ limits
@@ -343,57 +299,10 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     private val swingMode by choices("SwingMode", arrayOf("Off", "Normal", "Packet"), "Normal") { mode == "Click" }
         .describe("How to swing when clicking in Click mode.")
 
-    private val intavePolarFlagPolar by boolean("IntavePolarFlag-Polar", false) { mode == "IntavePolarFlag" }
-        .describe("Wait for two transaction packets before flushing the queue.")
-    private val ladderXZOnly by boolean("LadderXZOnly", true) { mode == "Ladder" }
-        .describe("Only cancel horizontal knockback on ladders.")
-    private val fenceExtraStrength by float("FenceExtraStrength", 0.075f, 0f..0.075f) { mode == "Fence" }
-        .describe("How far from block edges virtual fences are placed.")
-    private val fenceOnlyWhileMoving by boolean("FenceOnlyWhileMoving", false) { mode == "Fence" }
-        .describe("Only create virtual fences while moving.")
-    private val fenceVertical by boolean("FenceVertical", false) { mode == "Fence" }
-        .describe("Add a virtual fence two blocks above the player.")
-
-    private val boundingBoxStartHurt by int("BoundingBoxStartHurt", 0, 0..10) { mode == "BoundingBox" }
-        .describe("Minimum hurt-time for BoundingBox mode.")
-    private val boundingBoxEndHurt by int("BoundingBoxEndHurt", 10, 0..10) { mode == "BoundingBox" }
-        .describe("Maximum hurt-time for BoundingBox mode.")
-    private val boundingBoxHeight by float("BoundingBoxHeight", 1f, 0f..1f) { mode == "BoundingBox" }
-        .describe("Height of the virtual air box above the player.")
-
-    private val pushMotion by float("PushMotion", 1.1f, 0.01f..20f) { mode == "Push" }
-        .describe("Horizontal motion added while hurt in Push mode.")
-    private val pushStartHurt by int("PushStartHurt", 9, 1..10) { mode == "Push" }
-        .describe("Upper hurt-time bound for Push mode.")
-    private val pushEndHurt by int("PushEndHurt", 2, 1..10) { mode == "Push" }
-        .describe("Lower hurt-time bound for Push mode.")
-    private val pushSpoofGround by boolean("PushSpoofGround", false) { mode == "Push" }
-        .describe("Spoof on-ground while Push mode is active.")
-
-    private val pushGroundStartHurt by int("PushGroundStartHurt", 1, 1..10) { mode == "PushGround" }
-        .describe("Minimum hurt-time for PushGround mode.")
-    private val pushGroundEndHurt by int("PushGroundEndHurt", 10, 1..10) { mode == "PushGround" }
-        .describe("Maximum hurt-time for PushGround mode.")
-
-    private val waterInterval by int("WaterInterval", 1, 1..3) { mode == "Water" }
-        .describe("Cancel every N-th water knockback packet.")
-
-    // Watchdog
-    // Jump reset: hold the knockback packet, then jump on the first tick the vanilla jump segment
-    // can actually fire, so the sprint bonus eats the horizontal knockback. Timing adds a real
-    // millisecond offset on top of that, mirroring the reference client's "Timing Min/MS Max MS".
     private val watchdogJumpReset by boolean("WatchdogJumpReset", true) { isWatchdogMode }
-        .describe("Hold the knockback and jump on the first tick the vanilla jump segment can fire.")
-    private val watchdogTimingMin by float("WatchdogTimingMinMS", 0F, 0F..1000F) { isWatchdogMode }
-        .describe("Minimum delay in milliseconds between receiving the knockback and jumping.")
-    private val watchdogTimingMax by float("WatchdogTimingMaxMS", 0F, 0F..1000F) { isWatchdogMode }
-        .describe("Maximum delay in milliseconds between receiving the knockback and jumping.")
+        .describe("Jump at hurtTime 9 while grounded and sprinting, like the Intave velocity jump reset.")
     private val watchdogJumpChance by int("WatchdogJumpChance", 100, 0..100, "%") { isWatchdogMode }
         .describe("Chance that a hit uses the jump reset at all; the roll happens once per hit.")
-    private val watchdogAutoAttack by boolean("WatchdogAutoAttack", true) { isWatchdogMode }
-        .describe("Swing at the crosshair target the moment the knockback lands, with or without AttackReduce.")
-    private val watchdogAttackRange by float("WatchdogAttackRange", 3F, 1F..6F) { isWatchdogMode }
-        .describe("Reach for the reaction swing; clamped to the survival reach so the server accepts it.")
 
     // Watchdog - Delay
     private val watchdogDelay by boolean("WatchdogDelay", true) { isWatchdogMode }
@@ -402,6 +311,7 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         "WatchdogDelayMode", arrayOf("DelayMin-max", "DelayTillGround"), "DelayMin-max"
     ) { isWatchdogMode }
         .describe("DelayMin-max holds for a random tick window, on the ground and in the air. DelayTillGround holds until you are standing on the ground again.")
+
     private val watchdogDelayMin by int("WatchdogDelayMinTicks", 2, 1..20, "ticks") {
         isWatchdogMode && watchdogDelayMode == "DelayMin-max"
     }
@@ -412,10 +322,10 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         .describe("Maximum ticks to hold the knockback for each hit.")
     private val watchdogDelayChance by int("WatchdogDelayChance", 100, 0..100, "%") { isWatchdogMode }
         .describe("Chance that a hit uses the delay at all; the roll happens once per hit.")
-    private val watchdogMaxAirDelayTicks by int("WatchdogMaxAirDelayTicks", 13, 1..40, "ticks") {
+    private val watchdogMaxAirDelayTicks by int("WatchdogMaxAirDelayTicks", 25, 1..40, "ticks") {
         isWatchdogMode && watchdogDelayMode == "DelayTillGround"
     }
-        .describe("Longest an airborne hold may last; past this the stale knockback is dropped instead of applied mid-air.")
+        .describe("Longest an airborne hold may last; past this the held packets are replayed in order instead of held any longer.")
 
     // Watchdog - AttackReduce
     private val watchdogAttackReduce by boolean("WatchdogAttackReduce", false) { isWatchdogMode }
@@ -436,12 +346,10 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         isWatchdogMode && watchdogAttackReduce
     }
         .describe("Latest hurt-time tick an attack may happen on.")
-    private val watchdogAttackRangeValue by float("WatchdogAttackReduceRange", 3F, 1F..6F) {
+    private val watchdogAttackRange by float("WatchdogAttackRange", 3F, 1F..6F) {
         isWatchdogMode && watchdogAttackReduce
     }
-        .describe("Reach used to find a target for the knockback-cutting attacks.")
-    // Mirrors the Click mode option the user compared this to: while blocking (or while an aura
-    // reports a block status) the extra attacks are skipped, while everything else keeps working.
+        .describe("Reach used to find a target for the knockback-cutting attacks; clamped to the survival reach so the server accepts it.")
     private val watchdogIgnoreBlock by boolean("WatchdogIgnoreBlock", false) { isWatchdogMode }
         .describe("Skip the knockback-cutting attacks while you are blocking.")
 
@@ -453,8 +361,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     private val tickGroup = Configurable("Tick")
     private val grimGroup = Configurable("Grim")
     private val miscGroup = Configurable("Misc")
-    // Named after the mode it belongs to. A leaf and its container may share a name here:
-    // findDeep resolves the mode value first, and the ClickGUI addresses groups by object.
     private val watchdogVelocityGroup = Configurable("Watchdog")
 
     init {
@@ -492,21 +398,17 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             "ModifyTimer", "Timer", "CancelHorizontalVelocity", "CancelVerticalVelocity",
             "PhaseHeight", "PhaseOnlyGround", "PhaseMode", "SideStrafeStrafe", "SideStrafeFace",
             "Clicks", "HurtTimeToClick", "WhenFacingEnemyOnly", "IgnoreBlocking", "ClickRange",
-            "SwingMode",
-            "IntavePolarFlag-Polar", "LadderXZOnly", "FenceExtraStrength", "FenceOnlyWhileMoving",
-            "FenceVertical")
+            "SwingMode")
 
         moveValues(watchdogVelocityGroup,
-            "WatchdogJumpReset", "WatchdogTimingMinMS", "WatchdogTimingMaxMS", "WatchdogJumpChance",
-            "WatchdogAutoAttack", "WatchdogAttackRange",
+            "WatchdogJumpReset", "WatchdogJumpChance",
             "WatchdogDelay", "WatchdogDelayMode", "WatchdogDelayMinTicks", "WatchdogDelayMaxTicks",
             "WatchdogDelayChance", "WatchdogMaxAirDelayTicks",
             "WatchdogAttackReduce", "WatchdogAttackMin", "WatchdogAttackMax", "WatchdogHurtTimeMin",
-            "WatchdogHurtTimeMax", "WatchdogAttackReduceRange", "WatchdogIgnoreBlock")
+            "WatchdogHurtTimeMax", "WatchdogAttackRange", "WatchdogIgnoreBlock")
 
         group(watchdogVelocityGroup, "Jump Reset",
-            "WatchdogJumpReset", "WatchdogTimingMinMS", "WatchdogTimingMaxMS",
-            "WatchdogJumpChance", "WatchdogAutoAttack", "WatchdogAttackRange")
+            "WatchdogJumpReset", "WatchdogJumpChance")
 
         val watchdogDelayGroup = group(watchdogVelocityGroup, "Delay",
             "WatchdogDelay", "WatchdogDelayMode", "WatchdogDelayChance")
@@ -515,16 +417,13 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
 
         group(watchdogVelocityGroup, "AttackReduce",
             "WatchdogAttackReduce", "WatchdogAttackMin", "WatchdogAttackMax", "WatchdogHurtTimeMin",
-            "WatchdogHurtTimeMax", "WatchdogAttackReduceRange", "WatchdogIgnoreBlock")
+            "WatchdogHurtTimeMax", "WatchdogAttackRange", "WatchdogIgnoreBlock")
 
         addValues(listOf(
             generalGroup, reverseGroup, aacGroup, jumpGroup, delayGroup, tickGroup,
             grimGroup, miscGroup, watchdogVelocityGroup,
         ))
     }
-    /**
-     * VALUES
-     */
     private val velocityTimer = MSTimer()
     private var hasReceivedVelocity = false
 
@@ -582,30 +481,9 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     private var canSpoof = false
     private var sideStrafePos: BlockPos? = null
 
-    private var grim117LastSetbackTick = 0
-    private var grim117CancelStage = 0
-    private var oldMinemenHurtCounter = 0
-    private var basicVelocityCount = 0
-    private var basicExplosionCount = 0
-    private var karhuStrafeCounter = 0
-    private var fenceLastGroundY = 0.0
-    private val virtualFencePositions = ArrayList<BlockPos>()
-    private val virtualFenceBoxes = HashMap<BlockPos, AxisAlignedBB>()
-    private val intavePolarQueuedPackets = ArrayDeque<Packet<*>>()
-    private var intavePolarSinkingActive = false
-    private var intavePolarHurtStartY = 0.0
-    private var intavePolarTransactionCounter = 0
-    private const val MAX_INTAVE_POLAR_QUEUE = 128
-    private var waterHitCount = 0
-
     // Pause On Explosion
     private var pauseTicks = 0
 
-    // Watchdog
-    // Packets withheld from the client until the knockback is allowed to land. The receive path is
-    // fed by the network thread while the tick handler runs on the main thread, so the backlog is
-    // guarded by [watchdogHeldLock]: without it a hit that is added while a release snapshots the
-    // list can be applied twice, or be dropped out of a hold that has already been closed.
     private val watchdogHeldPackets = mutableListOf<Packet<*>>()
     private val watchdogHeldLock = Any()
 
@@ -615,22 +493,8 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     @Volatile
     private var watchdogReleasing = false
 
-    /**
-     * Set from the network thread when a packet arrives that makes the withheld knockback stale: a
-     * server correction/teleport, a respawn, a death or a queue overflow. The tick handler drops the
-     * backlog instead of replaying a knockback at a tick the server never simulated it for, which is
-     * exactly what turned a delayed hit into a Simulation/GroundSpoof flag.
-     */
     @Volatile
     private var watchdogAbortRequested = false
-
-    /**
-     * Set from the network thread for a knockback that was not withheld (delay disabled, the chance
-     * roll failed or a guard blocked the hold). Vanilla applies it on the next scheduled task, so the
-     * hit cycle - and the reaction swing - is started on the tick it really reaches the player.
-     */
-    @Volatile
-    private var watchdogKnockbackDelivered = false
 
     @Volatile
     private var watchdogHeldEntityId = -1
@@ -643,16 +507,10 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     @Volatile
     private var watchdogDelayActive = false
 
-    private var watchdogPendingJump = false
-    private var watchdogJumpWindowTicks = 0
-    private var watchdogJumpDeadlineNanos = 0L
     private var watchdogLastHurtTime = 0
     private var watchdogAttackCycle = false
     private var watchdogAttacksLeft = 0
 
-    // The client tick an attack was already sent for. A boolean reset in the tick handler is not
-    // enough: vanilla handles clicks before GameTickEvent, so a click in this tick would be split
-    // from the release swing by the reset and produce two C02 packets for one tick.
     private var watchdogAttackedTick = -1
 
     override val tag
@@ -666,19 +524,12 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
     override fun onEnable() {
         refreshModeChoices(force = true)
         warnAboutMode(mode)
-        flushIntavePolarQueuedPackets()
-        intavePolarQueuedPackets.clear()
-        waterHitCount = 0
     }
 
     override fun onDisable() {
         pauseTicks = 0
         mc.thePlayer?.speedInAir = 0.02F
-        if (mc.currentScreen == null) {
-            mc.gameSettings.keyBindJump.pressed = GameSettings.isKeyDown(mc.gameSettings.keyBindJump)
-        } else {
-            mc.gameSettings.keyBindJump.pressed = false
-        }
+        mc.gameSettings.keyBindJump.pressed = GameSettings.isKeyDown(mc.gameSettings.keyBindJump)
         if (wasTimer) {
             mc.timer.timerSpeed = 1f
             wasTimer = false
@@ -696,10 +547,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         minemenTicks = 0
         minemenLastCancel = false
         minemenCanCancel = false
-        // Never leave the knockback sitting in our queue: a disabled module must not silently eat it.
-        // Replaying on the main thread is also what keeps the packet out of PacketUtils' deferred
-        // queue, whose later PacketEvent would otherwise let the receive path hold it after it has
-        // already been applied.
         flushWatchdogHeldPackets()
         resetWatchdogVelocity()
         val shouldUnblink = delayedBlinkActive
@@ -709,33 +556,28 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         if (shouldUnblink && BlinkUtils.isBlinking) {
             BlinkUtils.unblink()
         }
-        flushIntavePolarQueuedPackets()
-        intavePolarSinkingActive = false
-        intavePolarQueuedPackets.clear()
-        grim117CancelStage = 0
-        virtualFencePositions.clear()
-        virtualFenceBoxes.clear()
         reset()
+    }
+
+    private fun isWatchdogJumpResetWindow(player: net.minecraft.client.entity.EntityPlayerSP): Boolean {
+        if (!isWatchdogMode || !watchdogJumpReset) return false
+        return mc.currentScreen == null && player.hurtTime == 9
+    }
+
+    private fun isWatchdogJumpEligible(player: net.minecraft.client.entity.EntityPlayerSP): Boolean {
+        if (!player.onGround || !player.isSprinting) return false
+        if (watchdogJumpChance >= 100) return true
+        return watchdogJumpChance > 0 && nextInt(1, 101) <= watchdogJumpChance
     }
 
     val onUpdate = handler<UpdateEvent> {
         val thePlayer = mc.thePlayer ?: return@handler
-        if (mode == "OldMinemen") {
-            if (thePlayer.hurtTime == 9 && oldMinemenHurtCounter++ % 4 == 0) {
-                net.ccbluex.liquidbounce.utils.movement.MovementUtils.strafe(0.2f)
-            }
-            if (thePlayer.hurtTime == 5) {
-                net.ccbluex.liquidbounce.utils.movement.MovementUtils.strafe(0.1f)
-            }
-        }
         if (++profileRefreshTicks >= 20) {
             profileRefreshTicks = 0
             refreshModeChoices()
         }
 
-        if (mc.currentScreen != null) {
-            mc.gameSettings.keyBindJump.pressed = false
-        } else if (mode != "Intave") {
+        if (mode != "Intave") {
             mc.gameSettings.keyBindJump.pressed = GameSettings.isKeyDown(mc.gameSettings.keyBindJump)
         }
 
@@ -755,29 +597,11 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             return@handler
         }
 
+        if (isWatchdogJumpResetWindow(thePlayer) && isWatchdogJumpEligible(thePlayer)) {
+            mc.gameSettings.keyBindJump.pressed = true
+        }
+
         when (mode.lowercase()) {
-            "push" -> {
-                val lo = minOf(pushStartHurt, pushEndHurt)
-                val hi = maxOf(pushStartHurt, pushEndHurt)
-                if (thePlayer.hurtTime in lo..hi) {
-                    val amount = pushMotion / 100.0
-                    val yaw = MovementUtils.direction
-                    thePlayer.motionX -= sin(yaw) * amount
-                    thePlayer.motionZ += cos(yaw) * amount
-                    if (pushSpoofGround) {
-                        thePlayer.onGround = true
-                    }
-                }
-            }
-
-            "pushground" -> {
-                val lo = minOf(pushGroundStartHurt, pushGroundEndHurt)
-                val hi = maxOf(pushGroundStartHurt, pushGroundEndHurt)
-                if (thePlayer.hurtTime in lo..hi) {
-                    thePlayer.onGround = true
-                }
-            }
-
             "tick" -> {
                 if (velocityInput) {
                     velocityTick++
@@ -947,7 +771,7 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
 
             "intave" -> {
                 if (mc.currentScreen != null) {
-                    mc.gameSettings.keyBindJump.pressed = false
+                    mc.gameSettings.keyBindJump.pressed = GameSettings.isKeyDown(mc.gameSettings.keyBindJump)
                     return@handler
                 }
 
@@ -1052,7 +876,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
                                 sendPacket(C02PacketUseEntity(mc.theWorld.getEntityByID(entity), C02PacketUseEntity.Action.ATTACK))
                             }
 
-
                             if (smartVelo && thePlayer.onGround) {
                                 thePlayer.motionX *= motionXZ
                                 thePlayer.motionZ *= motionXZ
@@ -1074,8 +897,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             }
 
             "grim" -> {
-                // A setback means the server rejected recent movement assumptions. Stop reducing
-                // immediately instead of compounding the mismatch with transaction cancellation.
                 if (hasReceivedVelocity && isInsideGrimSetbackCooldown()) {
                     hasReceivedVelocity = false
                 }
@@ -1112,53 +933,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
                     thePlayer.motionZ *= 0.99
                 } else if (minemenTicks == 5 && !minemenLastCancel) {
                     MovementUtils.strafe()
-                }
-            }
-
-            "intave13" -> {
-                if (thePlayer.hurtTime != 0 && thePlayer.fallDistance < 3f && thePlayer.isCollidedHorizontally) {
-                    MovementUtils.strafe(0.195f)
-                }
-            }
-
-            "karhu" -> {
-                if (thePlayer.hurtTime > 0 && thePlayer.motionY <= 0.0) {
-                    if (hasSolidBlockBelow(thePlayer.posX, thePlayer.posY - 1.0, thePlayer.posZ)) {
-                        thePlayer.motionY = -10.0
-                    } else if (hasSolidBlockBelow(thePlayer.posX, thePlayer.posY - 2.0, thePlayer.posZ)) {
-                        thePlayer.motionY = -10.0
-                    }
-                }
-
-                if (thePlayer.hurtTime == 5 && karhuStrafeCounter++ % 2 == 0) {
-                    MovementUtils.strafe(0.15f)
-                }
-            }
-
-            "intavepolarflag" -> {
-                if (thePlayer.onGround) {
-                    fenceLastGroundY = thePlayer.posY
-                }
-
-                if (!intavePolarSinkingActive) {
-                    snapPlayerYToBounds(thePlayer)
-                }
-
-                if (intavePolarSinkingActive) {
-                    thePlayer.posY -= 1.0E-7
-                }
-
-                val world = mc.theWorld ?: return@handler
-                if (intavePolarHurtStartY - thePlayer.posY > 0.03
-                    || world.getBlockState(thePlayer.position).block !is BlockAir
-                ) {
-                    intavePolarSinkingActive = false
-                }
-            }
-
-            "fence" -> {
-                if (thePlayer.onGround) {
-                    fenceLastGroundY = thePlayer.posY
                 }
             }
         }
@@ -1214,8 +988,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
 
         mc.theWorld ?: return@handler
 
-        // Split into two guards on purpose: the combined condition trips detekt's Complexity rule
-        // without being any easier to read. Both guards keep the original short-circuit order.
         if (mode != "Click" || thePlayer.hurtTime != hurtTimeToClick) {
             return@handler
         }
@@ -1304,128 +1076,9 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         return true
     }
 
-    /**
-     * Runs before [onPacket] (higher event priority): a knockback that is going to be withheld has
-     * to be cancelled before the normal handler can treat it as a landed hit and start the jump
-     * reset window.
-     *
-     * Only the knockback and the confirm-transactions that have to travel with it are withheld.
-     * Everything else keeps flowing, and a second knockback or a server correction ends the hold
-     * instead of being stacked. Holding every play-state packet (as this used to do) withheld world
-     * updates and corrections for the whole window and replayed them as one burst, which is what
-     * desynchronised the client and produced the off-path movement the checks reacted to.
-     */
-    val onIntavePolarFlagPacket = handler<PacketEvent>(priority = 4) { event ->
-        if (mode != "IntavePolarFlag" || !handleEvents() || event.eventType != EventState.RECEIVE) {
-            return@handler
-        }
-
-        val player = mc.thePlayer ?: return@handler
-        val packet = event.packet
-
-        if (shouldBlockLegacyVelocity(player)) {
-            if (intavePolarQueuedPackets.isNotEmpty()) {
-                flushIntavePolarQueuedPackets()
-            }
-            intavePolarSinkingActive = false
-            return@handler
-        }
-
-        if (player.ticksExisted < 100) {
-            intavePolarQueuedPackets.clear()
-            return@handler
-        }
-
-        if (packet is S32PacketConfirmTransaction && !intavePolarSinkingActive) {
-            intavePolarTransactionCounter++
-            val threshold = if (intavePolarFlagPolar) 2 else 0
-            if (intavePolarTransactionCounter > threshold) {
-                intavePolarTransactionCounter = 0
-                flushIntavePolarQueuedPackets()
-            }
-        }
-
-        if (packet is S19PacketEntityStatus) {
-            val statusPacket = packet
-            if (mc.theWorld.getEntityByID(statusPacket.entityId) == player && statusPacket.opCode == 2.toByte() && player.onGround) {
-                if (!intavePolarSinkingActive) {
-                    intavePolarHurtStartY = player.posY
-                }
-                intavePolarSinkingActive = true
-            }
-        }
-
-        when (packet) {
-            is S02PacketChat, is S19PacketEntityStatus, is S40PacketDisconnect, is S0BPacketAnimation -> Unit
-            else -> {
-                if (intavePolarQueuedPackets.size < MAX_INTAVE_POLAR_QUEUE) {
-                    intavePolarQueuedPackets.addLast(packet)
-                }
-                event.cancelEvent()
-            }
-        }
-
-        if (packet is S08PacketPlayerPosLook) {
-            intavePolarSinkingActive = false
-        }
-    }
-
-    val onIntavePolarFlagSendPacket = handler<PacketEvent>(priority = 1) { event ->
-        if (mode != "IntavePolarFlag") return@handler
-        if (!handleEvents()) return@handler
-        if (event.eventType != EventState.SEND) return@handler
-        if (event.isCancelled) return@handler
-
-        val player = mc.thePlayer ?: return@handler
-        if (shouldBlockLegacyVelocity(player)) {
-            return@handler
-        }
-
-        val packet = event.packet
-        if (packet is C03PacketPlayer && packet.isMoving) {
-            player.setPosition(player.posX, player.posY, player.posZ)
-        }
-    }
-
-    val onGrim117Motion = handler<MotionEvent> { event ->
-        if (mode != "Grim117" || !handleEvents() || event.eventState != EventState.PRE) {
-            return@handler
-        }
-
-        val player = mc.thePlayer ?: return@handler
-        if (shouldBlockLegacyVelocity(player) || grim117CancelStage <= 0) {
-            return@handler
-        }
-
-        grim117CancelStage++
-        if (grim117CancelStage == 2) {
-            sendPacket(
-                C03PacketPlayer.C06PacketPlayerPosLook(
-                    player.prevPosX,
-                    player.prevPosY,
-                    player.prevPosZ,
-                    player.prevRotationYaw,
-                    player.prevRotationPitch,
-                    player.prevPosY % 0.015625 == 0.0
-                )
-            )
-            sendPacket(
-                C07PacketPlayerDigging(
-                    C07PacketPlayerDigging.Action.START_DESTROY_BLOCK,
-                    BlockPos(player),
-                    UP
-                )
-            )
-        } else {
-            grim117CancelStage = 0
-        }
-    }
-
     val onWatchdogPacket = handler<PacketEvent>(priority = 3) { event ->
         val thePlayer = mc.thePlayer ?: return@handler
 
-        // Split into two guards on purpose: the combined condition trips detekt's Complexity rule
-        // without being any easier to read. Both guards keep the original short-circuit order.
         if (!isWatchdogMode || !handleEvents()) {
             return@handler
         }
@@ -1434,8 +1087,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             return@handler
         }
 
-        // A packet re-delivered by PacketUtils has already been processed: starting a hold here
-        // would withhold only its event, while the knockback itself is already on the player.
         if (PacketUtils.processingScheduledPacket) {
             return@handler
         }
@@ -1443,26 +1094,17 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         val packet = event.packet
 
         if (watchdogHolding) {
-            // Corrections and respawns invalidate the withheld motion: the server has already moved
-            // the player on its own, so replaying the old knockback afterwards would change motion
-            // at a tick its simulation cannot explain. The packet is let through untouched and the
-            // hold is dropped on the next tick instead of being replayed behind the teleport.
             if (watchdogInvalidatesHold(packet)) {
-                watchdogAbortRequested = true
+                synchronized(watchdogHeldLock) {
+                    watchdogAbortRequested = true
+                    watchdogHolding = false
+                }
                 return@handler
             }
 
-            // A second knockback must never be stacked behind the one that is still withheld. Two
-            // unacknowledged velocities are exactly what Intave's "queuing up velocity packets"
-            // physics violation reacts to - it even rewrites the packet to have no vertical motion -
-            // and replaying both at once would only keep the last one anyway. End the hold, drop the
-            // stale knockback and let this fresh hit land normally.
-            if (packet is S12PacketEntityVelocity && packet.entityID == watchdogHeldEntityId) {
-                watchdogAbortRequested = true
-                return@handler
-            }
+            val ownVelocity = packet is S12PacketEntityVelocity && packet.entityID == watchdogHeldEntityId
 
-            if (!watchdogHoldsPacket(packet)) {
+            if (!ownVelocity && !watchdogHoldsPacket(packet)) {
                 return@handler
             }
 
@@ -1471,7 +1113,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
                     return@handler
                 }
 
-                // A flooding server must not turn the hold into a multi-second packet stall.
                 if (watchdogHeldPackets.size >= MAX_WATCHDOG_HELD_PACKETS) {
                     watchdogAbortRequested = true
                     return@handler
@@ -1487,9 +1128,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
                     return@handler
                 }
 
-                // The hold and its first knockback become visible together, so a tick release can
-                // never close an empty hold and leave this knockback behind as the backlog of the
-                // next, unrelated hit.
                 watchdogHolding = true
                 watchdogHeldPackets += packet
             }
@@ -1514,60 +1152,12 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         if (event.isCancelled)
             return@handler
 
-        if (mode == "Grim117" && packet is S08PacketPlayerPosLook) {
-            grim117LastSetbackTick = thePlayer.ticksExisted
-        }
-
-        if (mode == "Grim117" && packet is S12PacketEntityVelocity && packet.entityID == thePlayer.entityId) {
-            if (!shouldBlockLegacyVelocity(thePlayer)
-                && grim117LastSetbackTick != thePlayer.ticksExisted
-            ) {
-                event.cancelEvent()
-                grim117CancelStage = 1
-            }
-            return@handler
-        }
-
-        if (!shouldBlockLegacyVelocity(thePlayer)) {
-            when (mode) {
-                "PolarBlock" -> if (packet is S12PacketEntityVelocity) {
-                    applyPolarBlockVelocity(packet, thePlayer)
-                }
-
-                "Ladder" -> if (packet is S12PacketEntityVelocity) {
-                    applyLadderVelocity(packet, thePlayer)
-                }
-
-                "Fence" -> if (packet is S12PacketEntityVelocity) {
-                    applyFenceVelocity(packet, thePlayer)
-                }
-
-                "Water" -> if (packet is S12PacketEntityVelocity && packet.entityID == thePlayer.entityId) {
-                    applyWaterVelocity(packet, thePlayer)
-                }
-
-                "Basic" -> applyBasicVelocity(packet, thePlayer)
-
-                "HypixelTest" -> if (packet is S12PacketEntityVelocity && packet.entityID == thePlayer.entityId) {
-                    event.cancelEvent()
-                    val vertical = packet.motionY / 8000.0
-                    if (thePlayer.onGround && vertical in 0.2..0.42) {
-                        thePlayer.motionY = vertical
-                    }
-                }
-            }
-        }
-
         if (mode == "GrimC07" && packet is S08PacketPlayerPosLook) {
             grimC07FlagTimer.reset()
             grimC07GotVelocity = false
         }
 
         if (shouldBlockLegacyVelocity(thePlayer)) {
-            // A guard such as OnlyGround or RespectSetbacks turned the mode off for this tick. The
-            // tick handler checks the same guard and releases a Watchdog hold there, on the main
-            // thread; replaying from this handler would be a network-thread release and would force
-            // the backlog through the deferred path that applies packets before their events.
             return@handler
         }
 
@@ -1616,17 +1206,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             }
 
             when (mode.lowercase()) {
-                // Only a knockback that is actually delivered reaches this handler: [onWatchdogPacket]
-                // runs first and cancels a hit that is going to be withheld. A hit that was not
-                // withheld still opens the hit cycle, but the tick handler starts it: the reaction
-                // swing and the jump reset have to run on the client thread, and vanilla applies
-                // this motion on its next scheduled task anyway.
-                "watchdog" -> {
-                    if (!watchdogReleasing && packet is S12PacketEntityVelocity && packet.entityID == thePlayer.entityId) {
-                        watchdogKnockbackDelivered = true
-                    }
-                }
-
                 "simple" -> handleVelocity(event)
 
                 "aac", "reverse", "smoothreverse", "aaczero", "ghostblock", "intavereduce" -> hasReceivedVelocity = true
@@ -2015,13 +1594,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         }
     }
 
-    /**
-     * Watchdog - delay release, knockback cutting and jump reset.
-     *
-     * Runs once per client tick, before the player's own movement update of that tick. The
-     * knockback is only handed back to the client here, so the whole hit is processed by the
-     * vanilla movement code in the same tick the release decision is made for.
-     */
     val onWatchdogTick = handler<GameTickEvent> {
         val player = mc.thePlayer ?: return@handler
 
@@ -2032,73 +1604,60 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         }
 
         if (!handleEvents() || player.isDead) {
-            resetWatchdogVelocity()
+            val hasBacklog = synchronized(watchdogHeldLock) { watchdogHeldPackets.isNotEmpty() }
+            if (hasPendingWatchdogHold(player.isDead, hasBacklog)) {
+                handBackWatchdogHoldNow()
+            } else {
+                resetWatchdogVelocity()
+            }
             return@handler
         }
 
-        // A knockback that was not withheld (delay disabled, chance roll failed or a guard active).
-        if (watchdogKnockbackDelivered) {
-            watchdogKnockbackDelivered = false
-            beginWatchdogHitCycle()
-
-            if (watchdogAutoAttack) {
-                swingAtWatchdogTarget(player)
-            }
-        }
-
         if (watchdogHolding) {
-            if (watchdogAbortRequested) {
-                // A correction, an explosion, a respawn or a full backlog turned the withheld
-                // knockback into motion the server cannot attribute to its own hit anymore. Drop it
-                // instead of replaying it at a tick that was never meant to carry it.
-                abortWatchdogHold()
-            } else if (isInsideSetbackGrace()) {
-                // The server just corrected us. Applying a knockback held from before the correction
-                // on top of it is what keeps a setback loop alive, so drop this hit instead.
-                abortWatchdogHold()
-            } else if (shouldBlockLegacyVelocity(player)) {
-                // A guard such as OnlyGround, OnlyCombat or noFire turned the mode off for this hit.
-                // Hand the unmodified knockback back instead of silently eating it - the guard says
-                // "do not manipulate", not "cancel".
-                handBackWatchdogHold()
-            } else {
-                watchdogHoldTicks++
-                watchdogAirTicks = if (player.onGround) 0 else watchdogAirTicks + 1
-
-                // DelayMin-max is a tick window, so it can be waited out in the air as well. The
-                // old code refused to open a hold while airborne, which is why a jump fight only
-                // saw half of the received hits delayed. DelayTillGround has no tick window of its
-                // own: it ends on the first tick the player is standing on the ground again.
-                val tillGround = watchdogDelayMode == "DelayTillGround"
-                val windowReached = !tillGround && watchdogHoldTicks >= watchdogDelayTicks.coerceAtLeast(1)
-                val groundedNow = tillGround && player.onGround
-                val airExpired = tillGround && watchdogAirTicks >= watchdogMaxAirDelayTicks.coerceAtLeast(1)
-
-                when {
-                    groundedNow || windowReached -> releaseWatchdogVelocity(player)
-
-                    // Never inject a stale knockback in mid air: the server's own simulation has
-                    // already resolved the hit by now, so this motion would land on a tick the
-                    // prediction cannot attribute it to - the pattern that reads as a Simulation
-                    // offset. Keeping the client on its physical trajectory is the safe outcome.
-                    airExpired -> abortWatchdogHold()
-                }
-            }
+            watchdogHoldTicks++
+            watchdogAirTicks = if (player.onGround) 0 else watchdogAirTicks + 1
         } else {
             watchdogAirTicks = 0
         }
 
-        // The knockback-cutting budget is spent on the tick, not on the player's own click: it has
-        // to fire inside the hurt-time window on its own, otherwise a hit that is not clicked back
-        // never spends a single attack.
         handleWatchdogAttackReduce(player)
-
-        updateWatchdogJumpReset(player)
     }
 
-    /**
-     * Tick Event (Abuse Timer Balance)
-     */
+    val onWatchdogFrame = handler<GameLoopEvent>(priority = 1) {
+        val player = mc.thePlayer ?: return@handler
+
+        val hasBacklog = synchronized(watchdogHeldLock) { watchdogHeldPackets.isNotEmpty() }
+        if (shouldSkipWatchdogFrame(hasBacklog)) {
+            return@handler
+        }
+
+        if (watchdogAbortRequested) {
+            handBackWatchdogHoldNow()
+            return@handler
+        }
+
+        if (!handleEvents()) {
+            handBackWatchdogHold()
+            return@handler
+        }
+
+        if (isInsideSetbackGrace() || shouldBlockLegacyVelocity(player)) {
+            handBackWatchdogHold()
+            return@handler
+        }
+
+        val tillGround = watchdogDelayMode == "DelayTillGround"
+        val windowReached = !tillGround && (watchdogHoldTicks + 1) >= watchdogDelayTicks.coerceAtLeast(1)
+        val groundedNow = tillGround && player.onGround
+        val airExpired = tillGround && (watchdogAirTicks + 1) >= watchdogMaxAirDelayTicks.coerceAtLeast(1)
+
+        when {
+            groundedNow || windowReached -> releaseWatchdogVelocity()
+
+            airExpired -> handBackWatchdogHold()
+        }
+    }
+
     val onTick = handler<GameTickEvent> {
         val player = mc.thePlayer ?: return@handler
 
@@ -2140,17 +1699,19 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         }
     }
 
-    /**
-     * Delay Mode
-     */
     val onDelayPacket = handler<PacketEvent> { event ->
         val packet = event.packet
 
         if (event.isCancelled)
             return@handler
 
+        if (PacketUtils.processingScheduledPacket)
+            return@handler
+
         if (mode == "Delay") {
-            if (packet is S32PacketConfirmTransaction || packet is S12PacketEntityVelocity) {
+            val delayed = packet is S32PacketConfirmTransaction ||
+                (packet is S12PacketEntityVelocity && packet.entityID == mc.thePlayer?.entityId)
+            if (delayed) {
 
                 event.cancelEvent()
 
@@ -2173,9 +1734,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         }
     }
 
-    /**
-     * Reset on world change
-     */
     val onWorld = handler<WorldEvent> {
         packets.clear()
         val shouldUnblink = delayedBlinkActive
@@ -2184,9 +1742,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         delayedVelocityTick = -1
         sideStrafePos = null
         grimC07GotVelocity = false
-        // A held knockback belongs to the world that was just left. Replaying it into the new
-        // world would apply stale motion and, on the deferred path, would hand Velocity a packet
-        // whose event can start a second hold for the same hit.
         resetWatchdogVelocity()
         if (shouldUnblink && BlinkUtils.isBlinking) {
             BlinkUtils.unblink()
@@ -2216,6 +1771,18 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         sendPacketsByOrder(true)
 
         packets.clear()
+    }
+
+    private fun hasPendingWatchdogHold(dead: Boolean, hasBacklog: Boolean): Boolean {
+        if (dead) return false
+        if (watchdogHolding || hasBacklog) return true
+        return watchdogAbortRequested
+    }
+
+    private fun shouldSkipWatchdogFrame(hasBacklog: Boolean): Boolean {
+        if (!isWatchdogMode) return true
+        if (watchdogHolding || hasBacklog) return false
+        return !watchdogAbortRequested
     }
 
     private fun shouldBlockLegacyVelocity(player: net.minecraft.client.entity.EntityPlayerSP): Boolean {
@@ -2299,75 +1866,42 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         }
     }
 
-    // ===== Watchdog =====
-    //
-    // The mode withholds the player's own knockback from the vanilla handler and hands it back on the
-    // first tick the configured condition is met. Only the knockback and the packets that have to
-    // travel with it are withheld: holding unrelated server traffic is what desynchronised the
-    // client, and replaying it as one burst was the source of the physics/ground-spoof flags.
+    private fun watchdogHoldsPacket(packet: Packet<*>): Boolean = when (packet) {
+        is S32PacketConfirmTransaction,
+        is S14PacketEntity,
+        is S18PacketEntityTeleport,
+        is S1CPacketEntityMetadata -> true
+        else -> false
+    }
 
-    /**
-     * The only packet a hold may touch is the confirm-transaction that has to travel with the
-     * withheld knockback; the knockback itself is handled separately, and a second one ends the
-     * hold instead of being stacked.
-     *
-     * Withholding anything else is what desynchronised the client: block updates (S21/S22/S23/S26)
-     * left it standing on blocks the server had already removed - a ground claim the server can
-     * disprove - while corrections, respawns and health were replayed as one burst long after the
-     * server had moved on.
-     */
-    private fun watchdogHoldsPacket(packet: Packet<*>): Boolean = packet is S32PacketConfirmTransaction
-
-    /** An explosion only matters here when it changes the player's own motion. */
-    private fun watchdogExplosionMovesPlayer(packet: S27PacketExplosion): Boolean =
-        packet.field_149152_f != 0F || packet.field_149153_g != 0F || packet.field_149159_h != 0F
-
-    /**
-     * Packets that make the withheld knockback stale: the server moved the player on its own, so a
-     * delayed motion set can no longer be attributed to the hit that is being held.
-     *
-     * Explosions belong here instead of being withheld: they also carry block changes, and dropping
-     * one on an abort would leave the client standing on blocks the server has already destroyed.
-     */
     private fun watchdogInvalidatesHold(packet: Packet<*>): Boolean = when (packet) {
         is S08PacketPlayerPosLook -> true
         is S07PacketRespawn -> true
-        is S27PacketExplosion -> watchdogExplosionMovesPlayer(packet)
         is S06PacketUpdateHealth -> packet.health <= 0F
         else -> false
     }
 
-    /**
-     * Decides whether this hit is withheld. The delay roll happens exactly once per hit, so the
-     * knockback is never kept without a release plan.
-     */
     private fun beginWatchdogHold(packet: S12PacketEntityVelocity, player: net.minecraft.client.entity.EntityPlayerSP): Boolean {
         if (!watchdogDelay || watchdogDelayChance <= 0) {
             return false
         }
 
-        // Movement guards such as OnlyGround, OnlyCombat, noFire and the setback grace must stop the
-        // hold from ever opening. Checking them here as well as in the packet handler means the
-        // module never cancels a knockback it is not allowed to manipulate on this tick.
+        if (watchdogAbortRequested) {
+            return false
+        }
+
         if (shouldBlockLegacyVelocity(player)) {
             return false
         }
 
-        // PauseOnExplosion means "velocity handling is paused": a hold opened during that window
-        // would bypass the pause and delay a knockback that is meant to land untouched.
         if (pauseTicks > 0) {
             return false
         }
 
-        // World join and respawn traffic is not worth delaying, and the reference implementation
-        // waits for the player to exist for a while before it manipulates the knockback at all.
         if (player.ticksExisted < 20) {
             return false
         }
 
-        // Ridden and fluid motion belongs to another simulator: a withheld knockback would be
-        // replayed on top of a state the server derives from the vehicle or the fluid, so leave
-        // those hits alone instead of injecting motion nobody can explain.
         if (player.ridingEntity != null || player.isInLiquid || player.isInWeb) {
             return false
         }
@@ -2376,233 +1910,86 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             return false
         }
 
-        // Apply the direction override before the packet is withheld: the release replays the
-        // packet directly, so the normal packet handler that used to call this never sees it.
         applyDirectionOverride(packet)
 
         watchdogHoldTicks = 0
-        // The air window belongs to this hit: a player who was already airborne when the knockback
-        // arrived must still get the full allowance, otherwise the hold would end immediately.
         watchdogAirTicks = 0
         watchdogDelayActive = true
-        // The tick window is rolled once per hit and is honoured on the ground and in the air. The
-        // old code only compared against MinTicks, which made MaxTicks a value the user could change
-        // without any effect. DelayTillGround does not use a window at all: it ends on the first
-        // grounded tick.
         watchdogDelayTicks = if (watchdogDelayMode == "DelayTillGround") {
             0
         } else {
             randomBetween(watchdogDelayMin, watchdogDelayMax).coerceIn(1, 20)
         }
-        // Only the player's own knockback is ever queued, so the backlog starts clean per hold.
         watchdogHeldEntityId = player.entityId
-        // A stale abort flag from the previous hit must not cancel this one before it starts.
         watchdogAbortRequested = false
         return true
     }
 
-    /**
-     * The Watchdog hit cycle, in the order the mode is meant to run in:
-     *
-     *   delay knockback  ->  release  ->  jump min-max delay  ->  jump
-     *
-     * This is called when the hit actually reaches the client â€” the release tick of a hold, or the
-     * tick the packet arrives in when the delay is not used. The jump min-max delay is therefore
-     * always measured from the moment the knockback is on the client, never from the moment the
-     * packet was received, so a held hit cannot spend its jump delay while it is still withheld.
-     */
-    private fun beginWatchdogHitCycle() {
-        if (!watchdogJumpReset) {
-            clearWatchdogJumpWindow()
-            return
-        }
-
-        // The chance belongs to the hit, not to the tick: rolling it inside the window would let a
-        // low percentage succeed anyway, because the window retries on every tick it stays open.
-        if (watchdogJumpChance <= 0 || (watchdogJumpChance < 100 && nextInt(1, 101) > watchdogJumpChance)) {
-            clearWatchdogJumpWindow()
-            return
-        }
-
-        // The configured delay is a real millisecond offset, so it is carried in milliseconds and
-        // only the eligibility window that follows it is counted in ticks. Keeping the two apart is
-        // what makes the delay exact: a tick counter could not honour a delay longer than the window
-        // itself, it would simply run out and drop the jump before the delay was ever over.
-        val jumpDelay = randomBetween(watchdogTimingMin, watchdogTimingMax)
-        watchdogPendingJump = true
-        // Hold the chance until the vanilla jump segment can really fire, which mirrors a player
-        // keeping the space bar pressed after taking a hit.
-        watchdogJumpWindowTicks = JUMP_HOLD_TICKS
-        watchdogJumpDeadlineNanos = if (jumpDelay <= 0F) 0L else System.nanoTime() + (jumpDelay * 1_000_000F).toLong()
-    }
-
-    private fun updateWatchdogJumpReset(player: net.minecraft.client.entity.EntityPlayerSP) {
-        if (!watchdogPendingJump) {
-            return
-        }
-
-        if (!watchdogJumpReset) {
-            clearWatchdogJumpWindow()
-            return
-        }
-
-        // The jump min-max delay comes first and is spent before anything else: until it is over the
-        // hit is not allowed to be jumped off at all, and the eligibility window below must not run
-        // down during it.
-        if (watchdogJumpDeadlineNanos > 0L) {
-            if (System.nanoTime() < watchdogJumpDeadlineNanos) {
-                return
-            }
-
-            watchdogJumpDeadlineNanos = 0L
-        }
-
-        if (watchdogJumpWindowTicks <= 0) {
-            // The window ran out, so the opportunity is dropped as a whole instead of leaving a
-            // pending flag (or a deadline) behind for an unrelated tick to trip over.
-            clearWatchdogJumpWindow()
-            return
-        }
-
-        watchdogJumpWindowTicks--
-
-        // The vanilla jump segment only fires with onGround set and a spent cooldown, so waiting for
-        // the same condition keeps the jump indistinguishable from a legitimate one.
-        if (!player.onGround || player.jumpTicks != 0) {
-            return
-        }
-
-        player.tryJump()
-
-        // The opportunity is spent either way: checking the player's state right after the call is
-        // unreliable (vanilla only commits jumpTicks inside the movement update), while a wasted
-        // window would make the module jump on a later, unrelated tick.
-        clearWatchdogJumpWindow()
-    }
-
-    private fun clearWatchdogJumpWindow() {
-        watchdogPendingJump = false
-        watchdogJumpWindowTicks = 0
-        watchdogJumpDeadlineNanos = 0L
-    }
-
-    /** Hands the withheld backlog back without starting the hit cycle (jump reset / reaction swing). */
     private fun handBackWatchdogHold() {
-        flushWatchdogHeldPackets()
         watchdogDelayActive = false
         watchdogAbortRequested = false
+        flushWatchdogHeldPacketsQueued()
     }
 
-    /** Hands the withheld backlog back to the client. */
-    private fun releaseWatchdogVelocity(player: net.minecraft.client.entity.EntityPlayerSP) {
-        val released = watchdogHolding && watchdogDelayActive
-        // The release is decided inside the tick handler, which runs before the movement update of
-        // the same tick: handing the packets over right away is what lets the client process the
-        // knockback (and the jump reset that follows it) in the tick the release was decided for.
-        // The deferred queue would only apply them after that tick's movement was already sent.
-        handBackWatchdogHold()
+    private fun handBackWatchdogHoldNow() {
+        watchdogDelayActive = false
+        watchdogAbortRequested = false
+        flushWatchdogHeldPackets()
+    }
 
-        if (!released) {
+    private fun releaseWatchdogVelocity() {
+        watchdogDelayActive = false
+        watchdogAbortRequested = false
+
+        flushWatchdogHeldPacketsQueued()
+    }
+
+    private fun takeWatchdogHold(): List<Packet<*>> = synchronized(watchdogHeldLock) {
+        val backlog = watchdogHeldPackets.toList()
+        watchdogHeldPackets.clear()
+        watchdogHolding = false
+        watchdogHoldTicks = 0
+        watchdogAirTicks = 0
+        watchdogHeldEntityId = -1
+        backlog
+    }
+
+    private fun flushWatchdogHeldPackets() {
+        val pending = takeWatchdogHold()
+        if (pending.isEmpty()) {
             return
         }
 
-        // This is the tick the hit really lands, so the jump cycle starts here and not when the
-        // packet was received: the jump min-max delay is a delay after the knockback has been
-        // handed back, which is what makes the sequence delay -> release -> jump delay -> jump.
-        beginWatchdogHitCycle()
-
-        if (watchdogAutoAttack) {
-            swingAtWatchdogTarget(player)
-        }
-    }
-
-    /**
-     * Ends a hold without applying its knockback.
-     *
-     * A hold is aborted when the knockback can no longer be explained to the server: a correction
-     * or respawn moved the player, the air window expired, a second knockback arrived, the setback
-     * grace is active or the backlog overflowed. Replaying the stale motion in those cases is a
-     * motion change at a tick the server's prediction never had a reason to expect - which is what
-     * a movement offset (Grim's Simulation) and Intave's physics search react to. Dropping it leaves
-     * the client on the trajectory the server already knows about.
-     */
-    private fun abortWatchdogHold() {
-        val pending = synchronized(watchdogHeldLock) {
-            // Keep the gate up for the whole replay so a packet arriving while the backlog is being
-            // delivered is processed normally instead of being held a second time.
-            watchdogReleasing = true
-            val backlog = watchdogHeldPackets.toList()
-            watchdogHeldPackets.clear()
-            watchdogHolding = false
-            watchdogHoldTicks = 0
-            watchdogAirTicks = 0
-            watchdogHeldEntityId = -1
-            backlog
-        }
-
-        watchdogDelayActive = false
-        watchdogAbortRequested = false
-
+        watchdogReleasing = true
         try {
-            // Transactions are still acknowledged: dropping them would leave the server's
-            // bookkeeping (and Grim's knockback bread sandwich) waiting on answers that never come.
-            val transactions = pending.filterNot { it is S12PacketEntityVelocity }
-            if (transactions.isNotEmpty()) {
-                PacketUtils.handlePackets(transactions)
-            }
+            PacketUtils.handlePackets(pending)
         } finally {
             watchdogReleasing = false
         }
     }
 
-    /**
-     * Replays the backlog and ends the hold on the calling (main) thread.
-     *
-     * The replay is deliberately immediate instead of going through [PacketUtils.schedulePacketProcess]:
-     * the deferred path applies each packet first and only afterwards delivers its [PacketEvent], so
-     * the receive handler would see an S12 that has already changed the player's motion and could
-     * begin a new hold for it. Replaying here, before the movement update of the same tick, keeps the
-     * delivered knockback exactly once and in the tick the release was decided for.
-     */
-    private fun flushWatchdogHeldPackets() {
-        // Closing the hold and taking the backlog has to be one critical section. The receive path
-        // is fed by the network thread, so a packet added between a snapshot and a clear would
-        // either be replayed twice or left behind as the backlog of the next, unrelated hit.
-        val pending = synchronized(watchdogHeldLock) {
-            if (watchdogHeldPackets.isEmpty()) {
-                watchdogHolding = false
-                watchdogHoldTicks = 0
-                watchdogAirTicks = 0
-                watchdogHeldEntityId = -1
-                null
-            } else {
-                // Keep the gate up for the whole replay so a packet arriving while the backlog is
-                // being delivered is processed normally instead of being held a second time.
-                watchdogReleasing = true
-                val backlog = watchdogHeldPackets.toList()
-                watchdogHeldPackets.clear()
-                watchdogHolding = false
-                watchdogHoldTicks = 0
-                watchdogAirTicks = 0
-                watchdogHeldEntityId = -1
-                backlog
-            }
-        } ?: return
-
-        try {
+    private fun flushWatchdogHeldPacketsQueued(after: () -> Unit = {}) {
+        val pending = takeWatchdogHold()
+        val task = Runnable {
             if (pending.isNotEmpty()) {
-                PacketUtils.handlePackets(pending)
+                watchdogReleasing = true
+                try {
+                    PacketUtils.handlePackets(pending)
+                } finally {
+                    watchdogReleasing = false
+                }
             }
-        } finally {
-            watchdogReleasing = false
+            after()
+        }
+
+        val minecraft = mc as? IMixinMinecraft
+        if (minecraft != null) {
+            minecraft.liquidBounceEnqueueScheduledTask(task)
+        } else {
+            task.run()
         }
     }
 
-    /**
-     * Drops every piece of Watchdog state. Any packet that is still on hold is discarded here
-     * instead of replayed: a reset means "this knockback is not ours to manipulate any more", and
-     * leaving an entry behind would make it the backlog of the next, unrelated hit.
-     */
     private fun resetWatchdogVelocity() {
         synchronized(watchdogHeldLock) {
             watchdogHeldPackets.clear()
@@ -2614,22 +2001,14 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         watchdogDelayActive = false
         watchdogDelayTicks = 0
         watchdogAbortRequested = false
-        watchdogKnockbackDelivered = false
-        clearWatchdogJumpWindow()
         watchdogLastHurtTime = 0
         watchdogAttackCycle = false
         watchdogAttacksLeft = 0
         watchdogAttackedTick = -1
     }
 
-    /**
-     * Knockback-cutting attacks. The attack budget is rolled once per hit and then spent across the
-     * hurt-time window, at most one attack per tick, so no two attack packets share a tick.
-     */
     private fun handleWatchdogAttackReduce(player: net.minecraft.client.entity.EntityPlayerSP) {
         if (!watchdogAttackReduce) {
-            // Drop the cycle too, so turning the feature back on cannot resume a budget that was
-            // rolled for an earlier hit and already looks spent.
             watchdogAttackCycle = false
             watchdogAttacksLeft = 0
             watchdogLastHurtTime = 0
@@ -2640,20 +2019,15 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             return
         }
 
-        // The budget is spent from the tick handler now, so a container must never eat an attack.
         if (mc.currentScreen != null) {
             return
         }
 
-        // Mirrors the Click mode option: while blocking the extra attacks are skipped, while the
-        // held knockback keeps flowing normally.
         if (watchdogIgnoreBlock && isBlockingNow()) {
             return
         }
 
         val hurtTime = player.hurtTime
-        // A new hit cycle is a rising edge of hurtTime, and also anything that arrives after the
-        // window drained completely: a second, smaller hit can otherwise land on a spent budget.
         val newCycle = !watchdogAttackCycle || hurtTime > watchdogLastHurtTime || watchdogLastHurtTime <= 0
         watchdogLastHurtTime = hurtTime
 
@@ -2678,53 +2052,14 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
             return
         }
 
-        val target = findWatchdogTarget(watchdogAttackRangeValue) ?: return
+        val target = findWatchdogTarget(watchdogAttackRange) ?: return
 
-        // Mark the tick before sending the attack: attackEntityWithModifiedSprint fires an
-        // AttackEvent synchronously, and without this guard this handler would re-enter itself and
-        // keep attacking until the stack overflows (the budget is only decremented after the call).
         watchdogAttackedTick = player.ticksExisted
 
-        // The attack only cuts knockback when it slows the player down, which is what sprinting
-        // attacks do, so keep the sprint handling identical to a normal hit.
         player.attackEntityWithModifiedSprint(target, true) { player.swingItem() }
         watchdogAttacksLeft--
     }
 
-    /**
-     * Swing at the crosshair target on the tick the knockback really lands, so the hit reads as a
-     * reaction instead of a delayed packet.
-     */
-    private fun swingAtWatchdogTarget(player: net.minecraft.client.entity.EntityPlayerSP) {
-        // Deliberately independent of AttackReduce: gating it behind that feature silently disabled
-        // the option with the default configuration, because AttackReduce ships disabled.
-        if (!watchdogAutoAttack || watchdogAttackedTick == player.ticksExisted) {
-            return
-        }
-
-        // Attacking with a container open is only ever rejected by the server.
-        if (mc.currentScreen != null) {
-            return
-        }
-
-        if (watchdogIgnoreBlock && isBlockingNow()) {
-            return
-        }
-
-        val target = findWatchdogTarget(watchdogAttackRange) ?: return
-        watchdogAttackedTick = player.ticksExisted
-        player.attackEntityWithModifiedSprint(target, true) { player.swingItem() }
-    }
-
-    /**
-     * Returns the entity the crosshair is actually on, using the rotation the server has received.
-     *
-     * Intave's AttackRaytrace traces from the server-known position and rotation and flags a MISS for
-     * any attack whose target is not on that ray. Selecting "the nearest entity within reach" (what
-     * this helper used to do as a fallback) is therefore unsafe even when the entity is close: the
-     * attack is a miss for the server. The vanilla pick ray plus the real survival reach keeps the
-     * packet valid, and the 3.0 clamp avoids Intave's reach limit for 1.8 servers.
-     */
     private fun findWatchdogTarget(range: Float): Entity? {
         if (mc.thePlayer == null || mc.theWorld == null || mc.renderViewEntity == null) {
             return null
@@ -2788,8 +2123,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         if (!force && fingerprint == lastProfileFingerprint) return
         lastProfileFingerprint = fingerprint
 
-        // The advisor falls back to the full list on its own, but an empty result must never reach
-        // the mode value: it would leave no selectable mode and `first()` below would throw.
         val available = AnticheatModeAdvisor.filteredModes("Velocity", antiCheat, observed, VELOCITY_MODES)
             .takeIf { it.isNotEmpty() } ?: VELOCITY_MODES.copyOf()
         modeValue.updateValues(available)
@@ -3011,44 +2344,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
                 }
             }
         }
-
-        if (mode == "Fence" && player.hurtTime != 0) {
-            virtualFenceBoxes[BlockPos(event.x, event.y, event.z)]?.let { box ->
-                event.boundingBox = box
-            }
-        } else if (mode == "Fence" && player.hurtTime == 0) {
-            virtualFencePositions.clear()
-            virtualFenceBoxes.clear()
-        }
-
-        @Suppress("ComplexCondition")
-        if (mode == "BoundingBox" &&
-            !shouldBlockLegacyVelocity(player) &&
-            event.block is BlockAir &&
-            player.hurtTime in minOf(boundingBoxStartHurt, boundingBoxEndHurt)..maxOf(boundingBoxStartHurt, boundingBoxEndHurt) &&
-            event.y == player.posY.toInt() + 1
-        ) {
-            event.boundingBox = AxisAlignedBB(
-                event.x.toDouble(),
-                event.y.toDouble(),
-                event.z.toDouble(),
-                event.x + 1.0,
-                event.y + boundingBoxHeight.toDouble(),
-                event.z + 1.0
-            )
-        }
-    }
-
-    val onMove = handler<MoveEvent> { event ->
-        val player = mc.thePlayer ?: return@handler
-        if (mode != "SafeWalk" || shouldBlockLegacyVelocity(player) || player.hurtTime <= 0) {
-            return@handler
-        }
-
-        val below = BlockPos(player.posX, player.posY - 0.2, player.posZ)
-        if (mc.theWorld.getBlockState(below).block is BlockAir) {
-            event.isSafeWalk = true
-        }
     }
 
     private fun shouldJump() = when (jumpCooldownMode.lowercase()) {
@@ -3100,7 +2395,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
                 mc.thePlayer.motionY = motionY * vertical
             }
         } else if (packet is S27PacketExplosion) {
-            // Don't cancel explosions, modify them, they could change blocks in the world
             if (horizontal == 0f && vertical == 0f) {
                 packet.field_149152_f = 0f
                 packet.field_149153_g = 0f
@@ -3109,8 +2403,6 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
                 return
             }
 
-            // Unlike with S12PacketEntityVelocity explosion packet motions get added to player motion, doesn't replace it
-            // Velocity might behave a bit differently, especially LimitMaxMotion
             packet.field_149152_f *= horizontal // motionX
             packet.field_149153_g *= vertical // motionY
             packet.field_149159_h *= horizontal // motionZ
@@ -3141,267 +2433,5 @@ object Velocity : Module("Velocity", Category.COMBAT, Category.SubCategory.COMBA
         return mc.theWorld.loadedEntityList.filter {
             isSelected(it, true) && player.getDistanceToEntityBox(it) <= range
         }.minByOrNull { player.getDistanceToEntityBox(it) }
-    }
-
-
-    private fun flushIntavePolarQueuedPackets() {
-        if (intavePolarQueuedPackets.isEmpty()) {
-            return
-        }
-
-        val packets = intavePolarQueuedPackets.toList()
-        intavePolarQueuedPackets.clear()
-        packets.forEach(PacketUtils::schedulePacketProcess)
-    }
-
-    private fun snapPlayerYToBounds(player: net.minecraft.client.entity.EntityPlayerSP) {
-        val minY = MathHelper.floor_double(player.entityBoundingBox.minY)
-        val maxY = MathHelper.ceiling_double_int(player.entityBoundingBox.minY)
-        val minDiff = abs(minY - player.entityBoundingBox.minY)
-        val maxDiff = abs(maxY - player.entityBoundingBox.minY)
-
-        when {
-            minDiff < 1.0E-4 -> player.setPosition(player.posX, minY.toDouble(), player.posZ)
-            maxDiff < 1.0E-4 -> player.setPosition(player.posX, maxY.toDouble(), player.posZ)
-        }
-    }
-
-    private fun hasSolidBlockBelow(x: Double, y: Double, z: Double): Boolean {
-        return BlockUtils.isBlockBBValid(BlockPos(x, y, z), supportPartialBlocks = true)
-    }
-
-    private fun applyBasicVelocity(packet: net.minecraft.network.Packet<*>, player: net.minecraft.client.entity.EntityPlayerSP) {
-        when (packet) {
-            is S12PacketEntityVelocity -> scaleBasicKnockback(packet, player)
-            is S27PacketExplosion -> scaleBasicExplosion(packet, player)
-        }
-    }
-
-    private fun basicPercents(player: net.minecraft.client.entity.EntityPlayerSP): Triple<Float, Float, Boolean> {
-        return if (player.onGround) {
-            Triple(basicXzGround, basicYGround, basicCancelGround)
-        } else {
-            Triple(basicXzAir, basicYAir, basicCancelAir)
-        }
-    }
-
-    private fun scaleBasicKnockback(packet: S12PacketEntityVelocity, player: net.minecraft.client.entity.EntityPlayerSP) {
-        if (packet.entityID != player.entityId) return
-        basicVelocityCount++
-        if (basicIntervals && basicVelocityCount % basicIntervalVelocity != 0) return
-        val (xz, y, cancel) = basicPercents(player)
-        packet.motionX = scaleBasicAxis(packet.motionX, xz, cancel)
-        packet.motionZ = scaleBasicAxis(packet.motionZ, xz, cancel)
-        packet.motionY = scaleBasicAxis(packet.motionY, y, cancel)
-    }
-
-    private fun scaleBasicAxis(motion: Int, percent: Float, cancel: Boolean): Int {
-        return if (cancel && percent == 0f) 0 else (motion * percent / 100f).toInt()
-    }
-
-    private fun scaleBasicExplosion(packet: S27PacketExplosion, player: net.minecraft.client.entity.EntityPlayerSP) {
-        if (!basicExplosion) return
-        basicExplosionCount++
-        if (basicIntervals && basicExplosionCount % basicIntervalExplosion != 0) return
-        val (xz, y, _) = basicPercents(player)
-        packet.field_149152_f *= xz / 100f
-        packet.field_149159_h *= xz / 100f
-        packet.field_149153_g *= y / 100f
-    }
-
-    private fun applyWaterVelocity(packet: S12PacketEntityVelocity, player: net.minecraft.client.entity.EntityPlayerSP) {
-        if (!player.isInWater) {
-            waterHitCount = 0
-            return
-        }
-
-        val interval = waterInterval.coerceAtLeast(1)
-        if (waterHitCount % interval == 0) {
-            packet.motionX = 0
-            packet.motionZ = 0
-        }
-        waterHitCount++
-    }
-
-    private fun applyPolarBlockVelocity(packet: S12PacketEntityVelocity, player: net.minecraft.client.entity.EntityPlayerSP) {
-        if (packet.entityID != player.entityId || !player.onGround) {
-            return
-        }
-
-        val world = mc.theWorld ?: return
-        val blockX = MathHelper.floor_double(player.posX)
-        val blockY = MathHelper.floor_double(player.posY + 2.0)
-        val blockZ = MathHelper.floor_double(player.posZ)
-        val pos = BlockPos(blockX, blockY, blockZ)
-        val state = world.getBlockState(pos)
-        val collisionBox = state.block.getCollisionBoundingBox(world, pos, state) ?: return
-        val playerBox = player.entityBoundingBox ?: return
-        val offsetBox = playerBox.offset(0.0, (2.0f - player.height) + 0.05, 0.0)
-
-        if (offsetBox.intersectsWith(collisionBox)) {
-            packet.motionX = 0
-            packet.motionZ = 0
-        }
-    }
-
-    private fun applyLadderVelocity(packet: S12PacketEntityVelocity, player: net.minecraft.client.entity.EntityPlayerSP) {
-        if (packet.entityID != player.entityId || !player.isOnLadder) {
-            return
-        }
-
-        packet.motionX = 0
-        packet.motionZ = 0
-        if (!ladderXZOnly) {
-            packet.motionY = 0
-        }
-    }
-
-    @Suppress("CyclomaticComplexMethod") // Fence placement follows horizontal knockback direction and modulos.
-    private fun applyFenceVelocity(packet: S12PacketEntityVelocity, player: net.minecraft.client.entity.EntityPlayerSP) {
-        if (packet.entityID != player.entityId || (fenceOnlyWhileMoving && !player.isMoving)) {
-            return
-        }
-
-        val vec = Vec3(packet.motionX.toDouble(), packet.motionY.toDouble(), packet.motionZ.toDouble())
-        val value = fenceExtraStrength.toDouble()
-        var pos = BlockPos(player.posX, fenceLastGroundY, player.posZ)
-        val modX = player.posX % 1.0
-        val modZ = player.posZ % 1.0
-
-        if (vec.xCoord > 0.0) {
-            when {
-                modX < 0.0 && abs(modX) > 1.0 - value -> pos = pos.west()
-                modX > 0.0 && abs(modX) < value -> pos = pos.west()
-            }
-        } else if (modX < 0.0 && abs(modX) < value) {
-            pos = pos.east()
-        } else if (modX > 0.0 && abs(modX) > 1.0 - value) {
-            pos = pos.east()
-        }
-
-        if (vec.zCoord > 0.0) {
-            when {
-                modZ < 0.0 && abs(modZ) > 1.0 - value -> pos = pos.north()
-                modZ > 0.0 && abs(modZ) < value -> pos = pos.north()
-            }
-        } else if (modZ < 0.0 && abs(modZ) < value) {
-            pos = pos.south()
-        } else if (modZ > 0.0 && abs(modZ) > 1.0 - value) {
-            pos = pos.south()
-        }
-
-        virtualFencePositions.clear()
-        virtualFenceBoxes.clear()
-        virtualFencePositions.addAll(computeFencePositions(pos, vec))
-        virtualFencePositions.forEach(::buildFenceBoundingBox)
-    }
-
-    private fun computeFencePositions(pos: BlockPos, vec: Vec3): List<BlockPos> {
-        val list = ArrayList<BlockPos>()
-        val normalized = vec.normalize()
-        var stepX = 0
-        var stepZ = 0
-
-        when {
-            normalized.xCoord > 0.0 -> stepX = 1
-            normalized.xCoord < 0.0 -> stepX = -1
-        }
-        when {
-            normalized.zCoord > 0.0 -> stepZ = 1
-            normalized.zCoord < 0.0 -> stepZ = -1
-        }
-
-        if (stepX == 0 && stepZ == 0) {
-            return list
-        }
-
-        val diagonal = stepX != 0 && stepZ != 0
-        if (diagonal) {
-            addAirColumn(stepX, stepZ, pos, list)
-        }
-        if (stepX != 0) {
-            addAirColumn(stepX, 0, pos, list)
-        }
-        if (stepZ != 0) {
-            addAirColumn(0, stepZ, pos, list)
-        }
-
-        if (fenceVertical) {
-            val verticalPos = BlockPos(pos.x, mc.thePlayer.posY.toInt() + 2, pos.z)
-            if (isAirFenceBlock(verticalPos)) {
-                list.add(verticalPos)
-            }
-        }
-
-        return list
-    }
-
-    private fun addAirColumn(stepX: Int, stepZ: Int, pos: BlockPos, list: MutableList<BlockPos>) {
-        for (i in 0 until 3) {
-            val columnPos = pos.add(stepX, i, stepZ)
-            if (isAirFenceBlock(columnPos)) {
-                list.add(columnPos)
-            }
-        }
-    }
-
-    private fun isAirFenceBlock(pos: BlockPos): Boolean {
-        return mc.theWorld.getBlockState(pos).block.material == Material.air
-    }
-
-    @Suppress("CyclomaticComplexMethod", "ComplexCondition") // NS/EW fence segments use separate AABB passes.
-    private fun buildFenceBoundingBox(pos: BlockPos) {
-        val north = hasFenceAt(pos.x, pos.y, pos.z - 1)
-        val south = hasFenceAt(pos.x, pos.y, pos.z + 1)
-        val west = hasFenceAt(pos.x - 1, pos.y, pos.z)
-        val east = hasFenceAt(pos.x + 1, pos.y, pos.z)
-
-        var minX = 0.375f
-        var maxX = 0.625f
-        var minZ = 0.375f
-        var maxZ = 0.625f
-
-        if (north) {
-            minZ = 0f
-        }
-        if (south) {
-            maxZ = 1f
-        }
-        if (north || south) {
-            putFenceBoundingBox(
-                pos,
-                AxisAlignedBB.fromBounds(minX.toDouble(), 0.0, minZ.toDouble(), maxX.toDouble(), 1.5, maxZ.toDouble()),
-            )
-        }
-
-        minZ = 0.375f
-        maxZ = 0.625f
-        if (west) {
-            minX = 0f
-        }
-        if (east) {
-            maxX = 1f
-        }
-        if (!west && !east && north) return
-        if (!west && !east && south) return
-        putFenceBoundingBox(
-            pos,
-            AxisAlignedBB.fromBounds(minX.toDouble(), 0.0, minZ.toDouble(), maxX.toDouble(), 1.5, maxZ.toDouble()),
-        )
-
-        if (north) {
-            minZ = 0f
-        }
-        if (south) {
-            maxZ = 1f
-        }
-    }
-
-    private fun hasFenceAt(x: Int, y: Int, z: Int): Boolean {
-        return virtualFencePositions.contains(BlockPos(x, y, z))
-    }
-
-    private fun putFenceBoundingBox(pos: BlockPos, relativeBounds: AxisAlignedBB) {
-        virtualFenceBoxes[pos] = relativeBounds.offset(pos.x.toDouble(), pos.y.toDouble(), pos.z.toDouble())
     }
 }
