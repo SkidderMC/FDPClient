@@ -18,7 +18,9 @@ class RecentFeatureGuardTest {
     fun `clickgui contains recent interaction and allocation fixes`() {
         assertContains("nextgen-theme/src/routes/clickgui/Module.svelte", "contain: layout", "class=\"expand-arrow\"")
         assertContains("nextgen-theme/src/routes/clickgui/Panel.svelte", "width: 2px")
-        assertContains("nextgen-theme/src/routes/clickgui/Search.svelte", "searchableModules", "replaceAll")
+        val searchPath = "nextgen-theme/src/routes/clickgui/Search.svelte"
+        assertContains(searchPath, "searchableModules", ".replace(/ /g,")
+        assertTrue("Search normalization must work on the bundled Chromium 75", ".replaceAll(" !in read(searchPath))
         assertContains("nextgen-theme/src/integration/rest.ts", "lastTypingState")
         assertContains("nextgen-theme/src/integration/ws.ts", "PING_PAYLOAD")
     }
