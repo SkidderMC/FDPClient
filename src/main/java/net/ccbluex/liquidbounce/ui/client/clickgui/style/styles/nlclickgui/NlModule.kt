@@ -302,17 +302,8 @@ class NlModule(var NlSub: NlSub, var module: Module, var lef: Boolean) {
         )
     }
 
-    private fun drawDescriptionTooltip(text: String, mx: Int, my: Int) {
-        val width = Fonts.Nl_15.stringWidth(text) + 6
-        val height = Fonts.Nl_15.height + 4
-        val tipX = (mx + 8).toFloat()
-        val tipY = (my - height - 2).toFloat()
-        RenderUtil.drawRoundedRect(
-            tipX, tipY, width.toFloat(), height.toFloat(), 2f,
-            Color(0, 5, 19).rgb, 1f, Color(13, 24, 35).rgb
-        )
-        Fonts.Nl_15.drawString(text, tipX + 3f, tipY + 2f, Color.WHITE.rgb)
-    }
+    private fun drawDescriptionTooltip(text: String, mx: Int, my: Int) =
+        RenderUtil.drawHelpTooltip(text, mx, my)
 
     fun keyTyped(typedChar: Char, keyCode: Int) {
         downwards.forEach { downward ->

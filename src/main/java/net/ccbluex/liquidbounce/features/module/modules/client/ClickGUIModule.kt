@@ -19,6 +19,7 @@ import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.nlclickgui.Never
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.nextgen.NextGenBrowserRuntime
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.nextgen.NextGenClickGuiServer
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.nextgen.NextGenClickGuiScreen
+import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.slate.SlateClickGui
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.yzygui.YzYGui
 import net.ccbluex.liquidbounce.ui.client.hud.HUD
 import net.ccbluex.liquidbounce.ui.client.hud.element.elements.Notification
@@ -42,10 +43,11 @@ object ClickGUIModule : Module(
     private var yzyGui: YzYGui? = null
     private var neverloseGui: NeverloseGui? = null
     private var nextGenGui: NextGenClickGuiScreen? = null
+    private var slateGui: SlateClickGui? = null
 
     private val style by choices(
         "Style",
-        arrayOf("Black", "Zywl", "Dropdown", "FDP", "NextGen"),
+        arrayOf("Black", "Zywl", "Dropdown", "FDP", "NextGen", "Slate"),
         "FDP"
     ).onChanged { newStyle ->
         updateStyle()
@@ -228,6 +230,11 @@ object ClickGUIModule : Module(
                     mc.displayGuiScreen(nextGenGui)
                     this.state = false
                 }
+                style.equals("Slate", ignoreCase = true) -> {
+                    if (slateGui == null) slateGui = SlateClickGui()
+                    mc.displayGuiScreen(slateGui)
+                    this.state = false
+                }
                 else -> {
                     updateStyle()
                     mc.displayGuiScreen(clickGui)
@@ -248,7 +255,7 @@ object ClickGUIModule : Module(
 
     fun syncGuiScale(screen: GuiScreen?) {
         val clickGuiShown = screen != null && (screen === clickGui || screen === neverloseGui ||
-            screen === fdpDropdownGui || screen === yzyGui || screen === nextGenGui)
+            screen === fdpDropdownGui || screen === yzyGui || screen === nextGenGui || screen === slateGui)
         if (clickGuiShown == scaleOverridden) return
         if (clickGuiShown) {
             lastScale = mc.gameSettings.guiScale
@@ -278,6 +285,7 @@ object ClickGUIModule : Module(
         fdpDropdownGui = null
         yzyGui = null
         nextGenGui = null
+        slateGui = null
     }
 
     fun warmupNextGenClickGui() {

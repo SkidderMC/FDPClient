@@ -23,45 +23,20 @@
     import CurveSetting from "../CurveSetting.svelte";
     import RegistryMutableListSetting from "../list/RegistryMutableListSetting.svelte";
     import ButtonSetting from "../ButtonSetting.svelte";
-    import {description as descriptionStore, scaleFactor} from "../../clickgui_store";
+    import {describe, nextDescriptionId} from "../../description_help";
     import {createEventDispatcher} from "svelte";
 
     const dispatch = createEventDispatcher();
 
     export let setting: ModuleSetting;
     export let path: string;
-    let element: HTMLElement;
+    const helpId = nextDescriptionId();
     let isUnsupported = false;
     let isUnsupportedLeaf = false;
 
     $: isUnsupported = setting.supported === false;
     $: isUnsupportedLeaf = isUnsupported && setting.valueType !== "CONFIGURABLE";
-
-    function showDescription() {
-        const description = [setting.description, setting.unsupportedReason].filter(Boolean).join("\n\n");
-        if (!element || !description) return;
-        const bounds = element.getBoundingClientRect();
-        const multiplier = 2 / $scaleFactor;
-        const showOnRight = window.innerWidth - bounds.right > 300;
-        descriptionStore.set({
-            description,
-            anchor: showOnRight ? "right" : "left",
-            x: (showOnRight ? bounds.right : bounds.left) * multiplier,
-            y: (bounds.top + bounds.height / 2) * multiplier,
-        });
-    }
-
-    function showDescriptionOnFocus(event: FocusEvent) {
-        if (event.target !== event.currentTarget && !setting.unsupportedReason) return;
-        showDescription();
-    }
-
-    function hideDescription(event: FocusEvent | MouseEvent) {
-        const relatedTarget = event.relatedTarget;
-        if (relatedTarget instanceof Node && element?.contains(relatedTarget)) return;
-        if (event.type === "mouseleave" && element?.contains(document.activeElement)) return;
-        descriptionStore.set(null);
-    }
+    $: helpText = [setting.description, setting.unsupportedReason].filter(Boolean).join("\n\n").trim();
 
     function blockUnsupportedInteraction(event: Event) {
         if (!isUnsupportedLeaf) return;
@@ -76,19 +51,18 @@
 </script>
 
 
-<!-- svelte-ignore a11y-no-noninteractive-tabindex a11y-no-static-element-interactions -->
+<!-- Disabled groups intercept input from custom child controls. -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
 <div
-        bind:this={element}
+        use:describe={helpText}
         role="group"
+        aria-label={setting.name}
+        aria-describedby={helpText ? helpId : undefined}
         class="setting"
         class:unsupported={isUnsupported}
         class:unsupported-leaf={isUnsupportedLeaf}
         aria-disabled={isUnsupportedLeaf ? "true" : undefined}
         tabindex={isUnsupportedLeaf ? 0 : undefined}
-        on:mouseenter={showDescription}
-        on:mouseleave={hideDescription}
-        on:focusin={showDescriptionOnFocus}
-        on:focusout={hideDescription}
         on:click|capture={blockUnsupportedInteraction}
         on:dblclick|capture={blockUnsupportedInteraction}
         on:contextmenu|capture={blockUnsupportedInteraction}
@@ -109,6 +83,10 @@
         in:slide|global={{duration: 200, axis: "y"}}
         out:slide|global={{duration: 200, axis: "y"}}
 >
+    {#if helpText}
+        <span class="a11y-description" id={helpId}>{helpText}</span>
+    {/if}
+
     {#if isUnsupported}
         <svg class="unsupported-mark" aria-hidden="true" viewBox="0 0 16 16" focusable="false">
             <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/>

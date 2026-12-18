@@ -270,13 +270,6 @@ class Numbersetting(s: Value<*>, moduleRender: NlModule) : Downward<Value<*>>(s,
         return TextUtil.abbreviate(value, 10) to (value.length > 10)
     }
 
-    private fun drawTooltip(text: String, mouseX: Int, mouseY: Int) {
-        val width = Fonts.Nl_15.stringWidth(text) + 6
-        val height = Fonts.Nl_15.height + 4
-        val renderX = (mouseX + 6).toFloat()
-        val renderY = (mouseY - height - 2).toFloat()
-
-        RenderUtil.drawRoundedRect(renderX, renderY, width.toFloat(), height.toFloat(), 2f, Color(0, 5, 19).rgb, 1f, Color(13, 24, 35).rgb)
-        Fonts.Nl_15.drawString(text, renderX + 3f, renderY + 2f, Color.WHITE.rgb)
-    }
+    private fun drawTooltip(text: String, mouseX: Int, mouseY: Int) =
+        RenderUtil.drawHelpTooltip(text, mouseX, mouseY)
 }

@@ -125,6 +125,7 @@ class YzYGui : GuiScreen() {
     override fun drawScreen(mouseX: Int, mouseY: Int, partialTicks: Float) {
         try {
             assumeNonVolatile = true
+            if (mc.theWorld == null) drawRect(0, 0, width, height, 0xff141419.toInt())
 
             if (Mouse.hasWheel()) {
                 val wheel = if (net.ccbluex.liquidbounce.ui.client.clickgui.sidegui.SideGui.anyFocused || net.ccbluex.liquidbounce.ui.client.clickgui.ClickGuiHeader.isOpen) 0 else Mouse.getDWheel()

@@ -92,6 +92,7 @@ class FDPDropdownClickGUI : GuiScreen() {
     override fun drawScreen(mouseX: Int, mouseY: Int, partialTicks: Float) {
         try {
             assumeNonVolatile {
+                if (mc.theWorld == null) drawRect(0, 0, width, height, 0xff141419.toInt())
                 if (Mouse.isButtonDown(0) && mouseX in 5..50 && mouseY in (height - 50)..(height - 5)) {
                     HudDesigner.openSelected()
                 }

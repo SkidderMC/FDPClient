@@ -10,7 +10,8 @@ import net.ccbluex.liquidbounce.features.module.modules.client.ClickGUIModule.sc
 import net.ccbluex.liquidbounce.features.module.modules.exploit.packetdebugger.PacketCatalog
 import net.ccbluex.liquidbounce.features.module.modules.exploit.packetdebugger.PacketFilter
 import net.ccbluex.liquidbounce.file.FileManager
-import net.ccbluex.liquidbounce.ui.client.clickgui.ClickGui.clamp
+import net.ccbluex.liquidbounce.ui.client.clickgui.style.core.TooltipLayout
+import net.ccbluex.liquidbounce.ui.client.clickgui.style.core.drawTooltipOverlay
 import net.ccbluex.liquidbounce.ui.client.clickgui.Panel
 import net.ccbluex.liquidbounce.ui.client.clickgui.ClickGui
 import net.ccbluex.liquidbounce.ui.client.clickgui.elements.ButtonElement
@@ -132,21 +133,15 @@ object BlackStyle : Style() {
     }
 
     override fun drawHoverText(mouseX: Int, mouseY: Int, text: String) {
-        val lines = text.lines()
-
-        val width = lines.maxOfOrNull { fontSemibold35.getStringWidth(it) + 14 }
-            ?: return // Makes no sense to render empty lines
-        val height = (fontSemibold35.fontHeight * lines.size) + 3
-
-        // Don't draw hover text beyond window boundaries
-        val (scaledWidth, scaledHeight) = ScaledResolution(mc)
-        val x = mouseX.clamp(0, (scaledWidth / scale - width).roundToInt())
-        val y = mouseY.clamp(0, (scaledHeight / scale - height).roundToInt())
-
-        drawBorderedRect(x + 9, y, x + width, y + height, 3, Color(40, 40, 40).rgb, Color(40, 40, 40).rgb)
-
-        lines.forEachIndexed { index, text ->
-            fontSemibold35.drawString(text, x + 12, y + 3 + (fontSemibold35.fontHeight) * index, Color.WHITE.rgb)
+        val resolution = ScaledResolution(mc)
+        val viewport = TooltipLayout.Viewport(0f, 0f, resolution.scaledWidth / scale, resolution.scaledHeight / scale)
+        val tip = TooltipLayout.measure(text, TooltipLayout.Point(mouseX, mouseY), viewport, fontSemibold35.fontHeight,
+            fontSemibold35::getStringWidth) ?: return
+        drawTooltipOverlay {
+            drawBorderedRect(tip.x, tip.y, tip.right, tip.bottom, 1f, 0xFF444444.toInt(), 0xF0202020.toInt())
+            tip.lines.forEachIndexed { index, line ->
+                fontSemibold35.drawString(line, tip.textX, tip.textY(index), Color.WHITE.rgb)
+            }
         }
     }
 

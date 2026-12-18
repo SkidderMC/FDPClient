@@ -84,6 +84,8 @@ class NextGenClickGuiScreen(
 
     override fun drawScreen(mouseX: Int, mouseY: Int, partialTicks: Float) {
         if (!browserMode && NextGenBrowserRuntime.state != NextGenBrowserRuntime.State.FAILED) {
+            // A transparent browser texture needs a fresh background when there is no world to repaint it.
+            if (mc.theWorld == null) drawRect(0, 0, width, height, 0xff141419.toInt())
             val browser = NextGenBrowserRuntime.browser()
             val rendered = if (browser != null && NextGenBrowserRuntime.isBrowserReady()) {
                 runCatching { drawBrowserTexture(browser) }.getOrElse {

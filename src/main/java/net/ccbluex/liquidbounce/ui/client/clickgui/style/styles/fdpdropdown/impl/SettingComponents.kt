@@ -36,6 +36,10 @@ import net.ccbluex.liquidbounce.utils.extensions.*
 import net.ccbluex.liquidbounce.utils.render.ColorUtils
 import net.ccbluex.liquidbounce.utils.render.ColorUtils.blendColors
 import net.ccbluex.liquidbounce.utils.block.BlockUtils
+import net.ccbluex.liquidbounce.ui.client.clickgui.style.core.TooltipLayout
+import net.ccbluex.liquidbounce.ui.client.clickgui.style.core.drawTooltipOverlay
+import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.ScaledResolution
 import net.minecraft.client.renderer.GlStateManager
 import net.minecraft.client.renderer.OpenGlHelper
 import org.lwjgl.input.Keyboard
@@ -1639,15 +1643,19 @@ class SettingComponents(private val module: Module) : Component() {
     }
 
     private fun drawSettingTooltip(text: String, mouseX: Int, mouseY: Int) {
-        val padding = 3f
-        val boxWidth = Fonts.InterMedium_18.stringWidth(text).toFloat() + padding * 2
-        val boxHeight = Fonts.InterMedium_18.height + padding * 2
-        val tipX = mouseX + 8f
-        val tipY = mouseY - boxHeight - 2f
-        GL11.glDisable(GL11.GL_SCISSOR_TEST)
-        drawRect(tipX, tipY, tipX + boxWidth, tipY + boxHeight, Color(20, 20, 20, 240).rgb)
-        RenderUtils.drawBorder(tipX, tipY, tipX + boxWidth, tipY + boxHeight, 1f, Color(70, 70, 70).rgb)
-        Fonts.InterMedium_18.drawString(text, tipX + padding, tipY + padding, Color.WHITE.rgb)
+        val resolution = ScaledResolution(Minecraft.getMinecraft())
+        val viewport = TooltipLayout.Viewport.centered(
+            resolution.scaledWidth.toFloat(), resolution.scaledHeight.toFloat(), scale.coerceAtLeast(0.01f)
+        )
+        val font = Fonts.InterMedium_18
+        val tip = TooltipLayout.measure(text, TooltipLayout.Point(mouseX, mouseY), viewport, font.height, font::stringWidth) ?: return
+        drawTooltipOverlay {
+            drawRect(tip.x, tip.y, tip.right, tip.bottom, 0xF0141414.toInt())
+            RenderUtils.drawBorder(tip.x, tip.y, tip.right, tip.bottom, 1f, 0xFF464646.toInt())
+            tip.lines.forEachIndexed { index, line ->
+                font.drawString(line, tip.textX, tip.textY(index), Color.WHITE.rgb)
+            }
+        }
     }
 
     override fun drawScreen(mouseX: Int, mouseY: Int) {

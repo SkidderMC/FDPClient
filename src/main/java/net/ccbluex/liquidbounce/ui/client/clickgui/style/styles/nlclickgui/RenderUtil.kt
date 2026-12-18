@@ -4,6 +4,9 @@ import net.ccbluex.liquidbounce.utils.render.RenderColor
 import net.ccbluex.liquidbounce.utils.animations.Animation
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.nlclickgui.tessellate.Tessellation
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.nlclickgui.tessellate.Tessellation.Companion.createExpanding
+import net.ccbluex.liquidbounce.ui.client.clickgui.style.core.TooltipLayout
+import net.ccbluex.liquidbounce.ui.client.clickgui.style.core.drawTooltipOverlay
+import net.ccbluex.liquidbounce.ui.font.Fonts
 import net.ccbluex.liquidbounce.ui.font.fontmanager.api.FontRenderer
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Gui
@@ -31,6 +34,19 @@ object RenderUtil {
     var deltaTime: Int = 0
 
     internal var zLevel: Float = 0f
+
+    internal fun drawHelpTooltip(text: String, mouseX: Int, mouseY: Int) {
+        val resolution = ScaledResolution(mc)
+        val viewport = TooltipLayout.Viewport(0f, 0f, resolution.scaledWidth.toFloat(), resolution.scaledHeight.toFloat())
+        val font = Fonts.Nl_15
+        val tip = TooltipLayout.measure(text, TooltipLayout.Point(mouseX, mouseY), viewport, font.height, font::stringWidth) ?: return
+        drawTooltipOverlay {
+            drawRoundedRect(tip.x, tip.y, tip.width, tip.height, 2f, 0xFF000513.toInt(), 1f, 0xFF0D1823.toInt())
+            tip.lines.forEachIndexed { index, line ->
+                font.drawString(line, tip.textX, tip.textY(index), Color.WHITE.rgb)
+            }
+        }
+    }
 
     var delta: Float = 0f
 

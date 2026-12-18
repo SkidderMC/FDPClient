@@ -1,15 +1,6 @@
 import {type Writable, writable} from "svelte/store";
 
-export interface TDescription {
-    description: string;
-    anchor: "left" | "right",
-    x: number;
-    y: number;
-}
-
 export const os: Writable<string | null> = writable<string | null>(null);
-
-export const description: Writable<TDescription | null> = writable(null);
 
 export const maxPanelZIndex: Writable<number> = writable(0);
 

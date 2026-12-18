@@ -31,6 +31,7 @@
     let scrollPositionSaveTimeout: number | undefined;
 
     const panelConfig = loadPanelConfig();
+    const modulesId = `clickgui-category-${encodeURIComponent(category)}`;
 
     let ignoreGrid = false;
 
@@ -136,7 +137,8 @@
         }, 500)
     }
 
-    highlightModuleName.subscribe((name) => {
+    $: showHighlightedModule($highlightModuleName);
+    function showHighlightedModule(name: string | null) {
         const highlightModule = modules.find(
             (m) => m.name === name,
         );
@@ -145,7 +147,7 @@
             panelConfig.expanded = true;
             savePanelConfig();
         }
-    });
+    }
 
     listen("moduleToggle", (e: ModuleToggleEvent) => {
         const moduleName = e.moduleName;
@@ -205,19 +207,22 @@
         <img
                 class="icon"
                 src="img/clickgui/icon-{category.toLowerCase()}.svg"
-                alt="icon"
+                alt=""
         />
         <span class="category">{category}</span>
 
-        <!-- svelte-ignore a11y_consider_explicit_label -->
-        <button class="expand-toggle" on:click={toggleExpanded} bind:this={expandButtonElement}>
-            <div class="icon" class:expanded={panelConfig.expanded}></div>
+        <button type="button" class="expand-toggle" on:click={toggleExpanded} bind:this={expandButtonElement}
+                aria-label={`${panelConfig.expanded ? "Collapse" : "Expand"} ${category}`}
+                aria-expanded={panelConfig.expanded} aria-controls={modulesId}>
+            <span class="icon" class:expanded={panelConfig.expanded} aria-hidden="true"></span>
         </button>
     </div>
 
     <div
             class="modules"
             class:expanded={panelConfig.expanded}
+            id={modulesId}
+            inert={!panelConfig.expanded}
             on:scroll={handleModulesScroll}
             bind:this={modulesElement}
     >
@@ -265,7 +270,10 @@
     overflow-x: hidden;
     background-color: var(--clickgui-panel-body-background-color);
 
+    visibility: hidden;
+
     &.expanded {
+      visibility: visible;
       max-height: 545px;
     }
   }
@@ -285,6 +293,7 @@
     cursor: pointer;
 
     .icon {
+      display: block;
       height: 12px;
       width: 12px;
       position: relative;

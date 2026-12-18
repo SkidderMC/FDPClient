@@ -33,6 +33,10 @@ import net.ccbluex.liquidbounce.config.Configurable
 import net.ccbluex.liquidbounce.utils.render.RenderPrimitives.drawRect
 import net.ccbluex.liquidbounce.utils.render.RenderPrimitives
 import net.ccbluex.liquidbounce.utils.render.RenderUtils.drawBorder
+import net.ccbluex.liquidbounce.ui.client.clickgui.style.core.TooltipLayout
+import net.ccbluex.liquidbounce.ui.client.clickgui.style.core.drawTooltipOverlay
+import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.ScaledResolution
 import org.lwjgl.input.Keyboard
 import java.awt.Color
 
@@ -212,13 +216,16 @@ class ModuleElement(
     }
 
     internal fun drawValueTooltip(text: String, mouseX: Int, mouseY: Int, font: FontRenderer) {
-        val boxWidth = font.getWidth(text) + 6
-        val boxHeight = 12f
-        val tipX = (mouseX + 8).toFloat()
-        val tipY = (mouseY - boxHeight - 2)
-        drawRect(tipX, tipY, tipX + boxWidth, tipY + boxHeight, Color(20, 20, 20, 235).rgb)
-        drawBorder(tipX, tipY, tipX + boxWidth, tipY + boxHeight, 1f, Color(60, 60, 60).rgb)
-        font.drawString(text, tipX + 3f, tipY + 2.5f, -1)
+        val resolution = ScaledResolution(Minecraft.getMinecraft())
+        val viewport = TooltipLayout.Viewport(0f, 0f, resolution.scaledWidth.toFloat(), resolution.scaledHeight.toFloat())
+        val tip = TooltipLayout.measure(text, TooltipLayout.Point(mouseX, mouseY), viewport, font.height, font::getWidth) ?: return
+        drawTooltipOverlay {
+            drawRect(tip.x, tip.y, tip.right, tip.bottom, 0xEB141414.toInt())
+            drawBorder(tip.x, tip.y, tip.right, tip.bottom, 1f, 0xFF3C3C3C.toInt())
+            tip.lines.forEachIndexed { index, line ->
+                font.drawString(line, tip.textX, tip.textY(index), Color.WHITE.rgb)
+            }
+        }
     }
 
     override fun mouseClicked(mouseX: Int, mouseY: Int, button: Int) {

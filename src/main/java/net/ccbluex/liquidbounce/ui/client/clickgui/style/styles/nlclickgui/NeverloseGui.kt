@@ -117,6 +117,7 @@ class NeverloseGui : GuiScreen() {
     }
 
     override fun drawScreen(mouseX: Int, mouseY: Int, partialTicks: Float) {
+        if (mc.theWorld == null) drawRect(0, 0, width, height, 0xff141419.toInt())
         GL11.glPushMatrix()
         if (loader && nlTabs.isNotEmpty()) {
             selectedSub = nlTabs[0].nlSubList[0]

@@ -2,18 +2,17 @@
     import type {ConfigurableSetting, Module} from "../../integration/types";
     import {getModuleSettings, setModuleEnabled, setTyping} from "../../integration/rest";
     import {listen} from "../../integration/ws";
-    import type {ClickGuiValueChangeEvent, KeyboardKeyEvent, ModuleToggleEvent} from "../../integration/events";
+    import type {ClickGuiValueChangeEvent, ModuleToggleEvent} from "../../integration/events";
     import {highlightModuleName} from "./clickgui_store";
-    import {onMount} from "svelte";
+    import {onMount, tick} from "svelte";
     import {convertToSpacedString, spaceSeperatedNames} from "../../theme/theme_config";
-    import {isClickGuiScreen} from "../../util/utils";
 
     export let modules: Module[];
 
     let resultElements: HTMLElement[] = [];
     let searchContainerElement: HTMLElement;
     let autoFocus: boolean = true
-    let searchInputElement: HTMLElement;
+    let searchInputElement: HTMLInputElement;
     let query: string;
     let filteredModules: Module[] = [];
     let selectedIndex = 0;
@@ -57,47 +56,25 @@
             .map(({raw}) => raw);
     }
 
-    async function handleKeyDown(e: KeyboardKeyEvent) {
-        if (!isClickGuiScreen(e.screen)) {
-            return;
-        }
-
-        if (filteredModules.length === 0 || e.action === 0) {
-            return;
-        }
-
-        switch (e.key) {
-            case "key.keyboard.down":
-                selectedIndex = (selectedIndex + 1) % filteredModules.length;
-                break;
-            case "key.keyboard.up":
-                selectedIndex =
-                    (selectedIndex - 1 + filteredModules.length) %
-                    filteredModules.length;
-                break;
-            case "key.keyboard.enter":
-                await toggleModule(
-                    filteredModules[selectedIndex].name,
-                    !filteredModules[selectedIndex].enabled,
-                );
-                break;
-            case "key.keyboard.tab":
-                const m = filteredModules[selectedIndex]?.name;
-                if (m) {
-                    $highlightModuleName = m;
-                }
-                break;
-        }
-
-        resultElements[selectedIndex]?.scrollIntoView({
-            behavior: "smooth",
-            block: "nearest",
-        });
+    async function locateModule(name: string) {
+        $highlightModuleName = name;
+        await tick();
+        document.getElementById(`clickgui-module-${encodeURIComponent(name)}`)?.focus();
     }
 
     function handleBrowserKeyDown(e: KeyboardEvent) {
-        if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Tab") {
+        if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || filteredModules.length === 0) return;
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
+            const step = e.key === "ArrowDown" ? 1 : -1;
+            selectedIndex = (selectedIndex + step + filteredModules.length) % filteredModules.length;
+            resultElements[selectedIndex]?.scrollIntoView({block: "nearest"});
+        } else if (e.key === "Enter" && !e.repeat) {
+            e.preventDefault();
+            const selected = filteredModules[selectedIndex];
+            if (!selected) return;
+            if (e.shiftKey) void locateModule(selected.name);
+            else void toggleModule(selected.name, !selected.enabled);
         }
     }
 
@@ -119,11 +96,12 @@
 
     function handleMouseOut() {
         hasFocus = false;
-        reset();
+        if (!searchContainerElement.contains(document.activeElement)) reset();
     }
 
-    function handleWindowKeyDown() {
-        if (document.activeElement !== document.body) {
+    function handleWindowKeyDown(e: KeyboardEvent) {
+        if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey
+            || e.key.length !== 1 || document.activeElement !== document.body) {
             return;
         }
 
@@ -140,7 +118,7 @@
         const clickGuiSettings = await getModuleSettings("ClickGUI");
         applyValues(clickGuiSettings);
 
-        if (autoFocus) {
+        if (autoFocus && document.activeElement === document.body) {
             searchInputElement.focus();
         }
     });
@@ -155,8 +133,6 @@
         // Refilter modules to update enabled state
         filterModules(false);
     });
-
-    listen("keyboardKey", handleKeyDown);
 
     listen("clickGuiValueChange", (e: ClickGuiValueChangeEvent) => {
         applyValues(e.configurable);
@@ -178,6 +154,8 @@
             type="text"
             class="search-input"
             placeholder="Search"
+            aria-label="Search modules"
+            aria-describedby="clickgui-search-help"
             spellcheck="false"
             bind:value={query}
             bind:this={searchInputElement}
@@ -187,29 +165,41 @@
             on:focusout={async () => await setTyping(false)}
     />
 
+    <span class="a11y-description" id="clickgui-search-help">
+        Use the arrow keys to select a result, Enter to toggle it, or Shift+Enter to locate it.
+        Tab moves to the next control.
+    </span>
+    <span class="a11y-description" role="status" aria-live="polite">
+        {#if query && filteredModules[selectedIndex]}
+            {filteredModules[selectedIndex].name}, {selectedIndex + 1} of {filteredModules.length}
+        {:else if query}
+            No modules found
+        {/if}
+    </span>
+
     {#if query}
         <div class="results">
             {#if filteredModules.length > 0}
                 {#each filteredModules as {name, enabled, aliases}, index (name)}
-                    <!-- svelte-ignore a11y-click-events-have-key-events -->
-                    <!-- svelte-ignore a11y-no-static-element-interactions -->
-                    <div
+                    <button
+                            type="button"
                             class="result"
+                            aria-pressed={enabled}
                             class:enabled
                             on:click={() => toggleModule(name, !enabled)}
                             on:contextmenu|preventDefault={() => $highlightModuleName = name}
                             class:selected={selectedIndex === index}
                             bind:this={resultElements[index]}
                     >
-                        <div class="module-name">
+                        <span class="module-name">
                             {$spaceSeperatedNames ? convertToSpacedString(name) : name}
-                        </div>
-                        <div class="aliases">
+                        </span>
+                        <span class="aliases">
                             {#if aliases.length > 0}
                                 (aka {aliases.map(name => $spaceSeperatedNames ? convertToSpacedString(name) : name).join(", ")})
                             {/if}
-                        </div>
-                    </div>
+                        </span>
+                    </button>
                 {/each}
             {:else}
                 <div class="placeholder">No modules found</div>
@@ -226,7 +216,7 @@
     top: 70px;
     transform: translateX(-50%);
     background-color: var(--clickgui-search-background-color);
-    width: 600px;
+    width: min(600px, calc(100vw - 24px));
     border-radius: 30px;
     overflow: hidden;
     transition: ease border-radius 0.2s;
@@ -249,7 +239,13 @@
     overflow: auto;
 
     .result {
+      font: inherit;
       font-size: 16px;
+      text-align: left;
+      width: 100%;
+      color: var(--clickgui-text-color);
+      border: 0;
+      background: transparent;
       padding: 10px 0;
       transition: ease padding-left 0.2s;
       cursor: pointer;
@@ -289,7 +285,13 @@
 
     .placeholder {
       color: var(--clickgui-text-dimmed-color);
+      font: inherit;
       font-size: 16px;
+      text-align: left;
+      width: 100%;
+      color: var(--clickgui-text-color);
+      border: 0;
+      background: transparent;
       padding: 10px 0;
     }
 
