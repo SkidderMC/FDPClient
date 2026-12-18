@@ -8,6 +8,12 @@
 
     export let settings: { [name: string]: any } = {};
 
+    const canAnimate = typeof Element !== "undefined" && typeof Element.prototype.animate === "function";
+    // Svelte's FLIP reconciler calls getAnimations even when a custom animate function returns duration 0.
+    // Old MCEF must use a keyed list without the animate directive.
+    const canFlip = canAnimate && typeof Element.prototype.getAnimations === "function";
+    const flyOptions = {x: 30, duration: canAnimate ? 200 : 0};
+
     let notifications: ActiveNotification[] = [];
     let nextKey = 0;
     let expiryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -32,15 +38,19 @@
 </script>
 
 <div class="notifications" class:align-left={settings.position === "Left"} style="--notification-background-color: {settings.background === 'None' ? 'transparent' : 'var(--effects-background-color)'}">
-    {#each notifications as {title, message, severity, animationKey, count} (animationKey)}
-        <div
-                animate:flip={{ duration: 200 }}
-                in:fly={{ x: 30, duration: 200 }}
-                out:fly={{ x: 30, duration: 200 }}
-        >
-            <Notification {title} {message} {severity} {count}/>
-        </div>
-    {/each}
+    {#if canFlip}
+        {#each notifications as {title, message, severity, animationKey, count} (animationKey)}
+            <div animate:flip={{ duration: 200 }} in:fly={flyOptions} out:fly={flyOptions}>
+                <Notification {title} {message} {severity} {count}/>
+            </div>
+        {/each}
+    {:else}
+        {#each notifications as {title, message, severity, animationKey, count} (animationKey)}
+            <div in:fly={flyOptions} out:fly={flyOptions}>
+                <Notification {title} {message} {severity} {count}/>
+            </div>
+        {/each}
+    {/if}
 </div>
 
 <style>
