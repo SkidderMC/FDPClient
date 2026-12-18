@@ -62,6 +62,8 @@ class ModuleElement(
     var isExtended = FDPClient.guiManager.isModuleExtended(module.name)
     private var isBinding = false
     var isBindingSelection = false
+    val hasModuleKeyCapture: Boolean
+        get() = isBinding || isBindingSelection
 
     init {
         module.values.forEach { value ->

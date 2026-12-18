@@ -19,6 +19,10 @@
     export let category: string;
     export let modules: TModule[];
     export let panelIndex: number;
+    export let favoriteNames: string[] = [];
+    export let favoritesReady = false;
+    export let favoritePending = false;
+    export let onFavoriteChange: (name: string, favorite: boolean) => Promise<boolean>;
 
     let panelElement: HTMLElement;
     let modulesElement: HTMLElement;
@@ -227,7 +231,8 @@
             bind:this={modulesElement}
     >
         {#each modules as {name, enabled, description, aliases} (name)}
-            <Module {name} {enabled} {description} {aliases}/>
+            <Module {name} {enabled} {description} {aliases} favorite={favoriteNames.includes(name)}
+                    {favoritesReady} {favoritePending} {onFavoriteChange}/>
         {/each}
     </div>
 </div>

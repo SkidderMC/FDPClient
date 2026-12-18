@@ -12,6 +12,7 @@ import net.ccbluex.liquidbounce.FDPClient.CLIENT_NAME
 import net.ccbluex.liquidbounce.features.module.Category
 import net.ccbluex.liquidbounce.features.module.modules.client.SpotifyModule
 import net.ccbluex.liquidbounce.ui.client.clickgui.sidegui.SideGui
+import net.ccbluex.liquidbounce.ui.client.clickgui.style.core.GuiClickGuiFavorites
 import net.ccbluex.liquidbounce.utils.render.StencilUtils
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.nlclickgui.Config.Configs
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.nlclickgui.Config.NeverloseConfigManager
@@ -61,6 +62,7 @@ class NeverloseGui : GuiScreen() {
     private var search = false
     private var searchText = ""
     private var searchAllCategories = true
+    private var favoritesButton: FavoritesButtonBounds? = null
 
     // Search-mode header widgets (populated each frame while the search panel is visible)
     private var searchCloseRect = floatArrayOf(0f, 0f, 0f, 0f)
@@ -104,6 +106,7 @@ class NeverloseGui : GuiScreen() {
 
     override fun initGui() {
         super.initGui()
+        favoritesButton = null
         configManager.refresh()
         previousDebugInfoState = mc.gameSettings.showDebugInfo
         mc.gameSettings.showDebugInfo = false
@@ -304,6 +307,7 @@ class NeverloseGui : GuiScreen() {
         GlStateManager.resetColor()
         GL11.glPopMatrix()
 
+        drawFavoritesButton(mouseX, mouseY)
         sideGui.drawScreen(mouseX, mouseY, partialTicks, 255)
 
         super.drawScreen(mouseX, mouseY, partialTicks)
@@ -316,7 +320,46 @@ class NeverloseGui : GuiScreen() {
         }
     }
 
+    private fun drawFavoritesButton(mouseX: Int, mouseY: Int) {
+        favoritesButton = null
+        if (!canOpenFavorites) return
+
+        val edge = 8
+        val buttonWidth = fontRendererObj.getStringWidth(FAVORITES_LABEL) + 16
+        val bottom = height - edge - FAVORITES_HEIGHT
+        if (width < buttonWidth + edge * 2 || bottom < edge) return
+        // Leave room for the collapsed SideGui handle at the right edge.
+        val right = (width - 38 - buttonWidth).coerceAtLeast(edge)
+        val corners = listOf(
+            FavoritesButtonBounds(right, bottom, buttonWidth),
+            FavoritesButtonBounds(edge, bottom, buttonWidth),
+            FavoritesButtonBounds(edge, edge, buttonWidth)
+        )
+        val bounds = corners.firstOrNull { !it.overlaps(x, y, w, h) } ?: corners.last()
+        favoritesButton = bounds
+
+        val background = if (light) Color(236, 238, 242) else Color(24, 28, 35)
+        val outline = if (bounds.contains(mouseX, mouseY)) neverlosecolor
+        else if (light) Color(180, 189, 201) else Color(66, 76, 92)
+        RoundedUtil.drawRoundOutline(
+            bounds.x.toFloat(), bounds.y.toFloat(), bounds.width.toFloat(), FAVORITES_HEIGHT.toFloat(),
+            3f, 0.6f, background, outline
+        )
+        drawCenteredString(
+            fontRendererObj, FAVORITES_LABEL, bounds.x + bounds.width / 2,
+            bounds.y + (FAVORITES_HEIGHT - fontRendererObj.FONT_HEIGHT) / 2,
+            if (light) Color(18, 18, 19).rgb else -1
+        )
+    }
+
+    private val canOpenFavorites: Boolean
+        get() = !sideGui.focused && !search && !settings && !dragging
+
     override fun mouseClicked(mouseX: Int, mouseY: Int, mouseButton: Int) {
+        if (mouseButton == 0 && canOpenFavorites && favoritesButton?.contains(mouseX, mouseY) == true) {
+            mc.displayGuiScreen(GuiClickGuiFavorites(this))
+            return
+        }
         val oldFocus = sideGui.focused
         sideGui.mouseClicked(mouseX, mouseY, mouseButton)
         if (!oldFocus) {
@@ -443,9 +486,6 @@ class NeverloseGui : GuiScreen() {
     /** Every module across all tabs/subcategories, used by the "Search All" scope. */
     fun allModules(): List<NlModule> = nlTabs.flatMap { tab -> tab.nlSubList }.flatMap { it.nlModules }
 
-    private fun hovering(rect: FloatArray, mouseX: Int, mouseY: Int): Boolean =
-        RenderUtil.isHovering(rect[0], rect[1], rect[2], rect[3], mouseX, mouseY)
-
     val light: Boolean
         get() = nlSetting.Light
 
@@ -453,6 +493,8 @@ class NeverloseGui : GuiScreen() {
         lateinit var INSTANCE: NeverloseGui
         var neverlosecolor = Color(28, 133, 192)
         const val HEADER_HEIGHT = 64
+        private const val FAVORITES_LABEL = "Favorites"
+        private const val FAVORITES_HEIGHT = 19
 
         fun getInstance(): NeverloseGui = INSTANCE
 
@@ -465,6 +507,15 @@ class NeverloseGui : GuiScreen() {
     }
 
     private data class HeaderIcon(val name: String, val glyph: String, val onClick: () -> Unit)
+    private data class FavoritesButtonBounds(val x: Int, val y: Int, val width: Int) {
+        fun contains(mouseX: Int, mouseY: Int) =
+            mouseX in x until x + width && mouseY in y until y + FAVORITES_HEIGHT
+
+        fun overlaps(otherX: Int, otherY: Int, otherWidth: Int, otherHeight: Int) =
+            x < otherX + otherWidth && x + width > otherX &&
+                y < otherY + otherHeight && y + FAVORITES_HEIGHT > otherY
+    }
+
 
     private data class HeaderIconHitbox(val x: Float, val y: Float, val width: Float, val height: Float, val onClick: () -> Unit) {
         fun isHovering(mouseX: Int, mouseY: Int): Boolean = RenderUtil.isHovering(x, y, width, height, mouseX, mouseY)
@@ -478,3 +529,6 @@ class NeverloseGui : GuiScreen() {
         return false
     }
 }
+
+private fun hovering(rect: FloatArray, mouseX: Int, mouseY: Int): Boolean =
+    RenderUtil.isHovering(rect[0], rect[1], rect[2], rect[3], mouseX, mouseY)

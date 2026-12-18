@@ -22,6 +22,7 @@ import net.ccbluex.liquidbounce.file.FileManager.saveConfig
 import net.ccbluex.liquidbounce.ui.client.clickgui.elements.ButtonElement
 import net.ccbluex.liquidbounce.ui.client.clickgui.elements.ModuleElement
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.Style
+import net.ccbluex.liquidbounce.ui.client.clickgui.style.core.GuiClickGuiFavorites
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.BlackStyle
 import net.ccbluex.liquidbounce.ui.client.hud.HUD
 import net.ccbluex.liquidbounce.features.module.modules.client.HudDesigner
@@ -36,12 +37,15 @@ import net.ccbluex.liquidbounce.utils.kotlin.SharedScopes
 import net.ccbluex.liquidbounce.utils.render.RenderUtils.deltaTime
 import net.ccbluex.liquidbounce.utils.render.RenderEffects.drawBloom
 import net.ccbluex.liquidbounce.utils.render.RenderUtils.drawImage
+import net.minecraft.client.gui.GuiButton
 import net.minecraft.client.gui.GuiScreen
 import net.minecraft.client.renderer.GlStateManager.disableLighting
 import net.minecraft.client.renderer.RenderHelper
 import net.minecraft.util.ResourceLocation
 import org.lwjgl.input.Keyboard
 import org.lwjgl.input.Mouse
+import org.lwjgl.opengl.GL11.glPopMatrix
+import org.lwjgl.opengl.GL11.glPushMatrix
 import org.lwjgl.opengl.GL11.glScaled
 import java.awt.Color
 import kotlin.math.roundToInt
@@ -53,6 +57,7 @@ object ClickGui : GuiScreen() {
     private val hudIcon = ResourceLocation("${CLIENT_NAME.lowercase()}/custom_hud_icon.png")
     var style: Style = BlackStyle
     val search = ModuleSearch()
+    private lateinit var favoritesButton: GuiButton
     private var mouseX = 0
         set(value) {
             field = value.coerceAtLeast(0)
@@ -141,6 +146,17 @@ object ClickGui : GuiScreen() {
     }
 
     override fun drawScreen(x: Int, y: Int, partialTicks: Float) {
+        // Panel coordinates are scaled, but the top-level launcher follows the real screen edges.
+        glPushMatrix()
+        try {
+            drawPanels(x, y, partialTicks)
+        } finally {
+            glPopMatrix()
+        }
+        favoritesButton.drawButton(mc, x, y)
+    }
+
+    private fun drawPanels(x: Int, y: Int, partialTicks: Float) {
         // Enable DisplayList optimization
         assumeNonVolatile {
             mouseX = (x / scale).roundToInt()
@@ -159,45 +175,18 @@ object ClickGui : GuiScreen() {
                 panel.drawScreenAndClick(mouseX, mouseY)
             }
 
-            descriptions@ for (panel in panels.reversed()) {
-                // Don't draw hover text when hovering over a panel header.
-                if (panel.isHovered(mouseX, mouseY)) break
-
-                for (element in panel.elements) {
-                    if (element is ButtonElement) {
-                        if (element.isVisible && element.hoverText.isNotBlank() && element.isHovered(
-                                mouseX, mouseY
-                            ) && element.y <= panel.y + panel.fade
-                        ) {
-                            style.drawHoverText(mouseX, mouseY, element.hoverText)
-                            // Don't draw hover text for any elements below.
-                            break@descriptions
-                        }
-                    }
-                }
-            }
+            style.drawPanelDescriptions(panels, mouseX, mouseY)
             blackStyle?.drawSettingsHoverText(mouseX, mouseY)
 
             if (Mouse.hasWheel()) {
                 val wheel = autoScrollY?.let { it - y } ?: Mouse.getDWheel()
-                if (wheel != 0) {
-                    var handledScroll = blackStyle?.handleSettingsScroll(mouseX, mouseY, wheel) == true
-
-                    // Handle foremost panel.
-                    if (!handledScroll) for (panel in panels.reversed()) {
-                        if (panel.handleScroll(mouseX, mouseY, wheel)) {
-                            handledScroll = true
-                            break
-                        }
-                    }
-
-                    if (!handledScroll) handleScroll(wheel)
+                if (wheel != 0 && !panels.consumePanelScroll(blackStyle, mouseX, mouseY, wheel)) {
+                    handleScroll(wheel)
                 }
             }
 
             disableLighting()
             RenderHelper.disableStandardItemLighting()
-            glScaled(1.0, 1.0, 1.0)
         }
 
         drawBloom(mouseX - 5, mouseY - 5, 10, 10, 16, Color(guiColor))
@@ -221,6 +210,10 @@ object ClickGui : GuiScreen() {
     }
 
     public override fun mouseClicked(x: Int, y: Int, mouseButton: Int) {
+        if (mouseButton == 0 && favoritesButton.mousePressed(mc, x, y)) {
+            mc.displayGuiScreen(GuiClickGuiFavorites(this))
+            return
+        }
         if (search.mouseClicked(x, y, mouseButton)) return
 
         if (mouseButton == 0 && x in 5..50 && y in height - 50..height - 5) {
@@ -286,6 +279,10 @@ object ClickGui : GuiScreen() {
         }
 
         if (search.keyTyped(typedChar, keyCode, isCtrlKeyDown())) return
+        if (currentStyle.chosenText == null && currentStyle.sliderValueHeld == null && isFavoritesShortcut(keyCode)) {
+            mc.displayGuiScreen(GuiClickGuiFavorites(this))
+            return
+        }
 
         // Close ClickGUI by using its key bind.
         if (keyCode in arrayOf(ClickGUIModule.keyBind, Keyboard.KEY_ESCAPE)) {
@@ -317,6 +314,12 @@ object ClickGui : GuiScreen() {
         super.keyTyped(typedChar, keyCode)
     }
 
+    private fun isFavoritesShortcut(keyCode: Int): Boolean {
+        if (keyCode != Keyboard.KEY_F || Keyboard.isRepeatEvent()) return false
+        val altDown = Keyboard.isKeyDown(Keyboard.KEY_LMENU) || Keyboard.isKeyDown(Keyboard.KEY_RMENU)
+        return altDown && !isCtrlKeyDown() && !isShiftKeyDown()
+    }
+
     override fun onGuiClosed() {
         autoScrollY = null
         search.unfocus()
@@ -326,6 +329,8 @@ object ClickGui : GuiScreen() {
     }
 
     override fun initGui() {
+        favoritesButton = GuiButton(0, (width - 104).coerceAtLeast(0), (height - 24).coerceAtLeast(0), 96, 16,
+            "Favorites (Alt+F)")
         ignoreClosing = true
         Keyboard.enableRepeatEvents(true)
     }
@@ -334,4 +339,23 @@ object ClickGui : GuiScreen() {
 
     override fun doesGuiPauseGame() = false
 
+}
+
+/** Keep hover help scoped to the foremost panel or button under the pointer. */
+private fun Style.drawPanelDescriptions(panels: Set<Panel>, mouseX: Int, mouseY: Int) {
+    for (panel in panels.reversed()) {
+        // A panel header hides the help of any panel behind it.
+        if (panel.isHovered(mouseX, mouseY)) return
+        val button = panel.elements.firstOrNull { element ->
+            element is ButtonElement && element.isVisible && element.hoverText.isNotBlank() &&
+                element.isHovered(mouseX, mouseY) && element.y <= panel.y + panel.fade
+        } as? ButtonElement ?: continue
+        drawHoverText(mouseX, mouseY, button.hoverText)
+        return
+    }
+}
+
+private fun Set<Panel>.consumePanelScroll(blackStyle: BlackStyle?, mouseX: Int, mouseY: Int, wheel: Int): Boolean {
+    if (blackStyle?.handleSettingsScroll(mouseX, mouseY, wheel) == true) return true
+    return reversed().any { panel -> panel.handleScroll(mouseX, mouseY, wheel) }
 }

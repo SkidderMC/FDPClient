@@ -9,7 +9,9 @@ import net.ccbluex.liquidbounce.config.Value
 import net.ccbluex.liquidbounce.features.module.Category
 import net.ccbluex.liquidbounce.features.module.Module
 import net.ccbluex.liquidbounce.features.module.ModuleManager
+import net.ccbluex.liquidbounce.ui.client.clickgui.style.core.GuiClickGuiFavorites
 import net.ccbluex.liquidbounce.utils.render.RenderUtils
+import net.minecraft.client.gui.GuiButton
 import net.minecraft.client.gui.GuiScreen
 import net.minecraft.client.gui.ScaledResolution
 import org.lwjgl.input.Keyboard
@@ -29,6 +31,12 @@ class SlateClickGui : GuiScreen() {
     private var query = ""
     private var searchFocus = false
     private var binding = false
+    private lateinit var favoritesButton: GuiButton
+
+    override fun initGui() {
+        favoritesButton = GuiButton(0, (width - 104).coerceAtLeast(0), (height - 24).coerceAtLeast(0), 96, 16,
+            "Favorites (Alt+F)")
+    }
 
     override fun doesGuiPauseGame() = false
 
@@ -42,6 +50,7 @@ class SlateClickGui : GuiScreen() {
         } finally {
             GL11.glPopMatrix()
         }
+        favoritesButton.drawButton(mc, mouseX, mouseY)
         // Keep help readable in screen coordinates, even when the panel must shrink.
         if (!tip.isNullOrBlank()) drawTooltip(fontRendererObj, tip, TipAnchor(mouseX, mouseY, width, height))
         super.drawScreen(mouseX, mouseY, partialTicks)
@@ -60,6 +69,10 @@ class SlateClickGui : GuiScreen() {
     }
 
     override fun mouseClicked(mouseX: Int, mouseY: Int, mouseButton: Int) {
+        if (mouseButton == 0 && favoritesButton.mousePressed(mc, mouseX, mouseY)) {
+            mc.displayGuiScreen(GuiClickGuiFavorites(this))
+            return
+        }
         val frame = frame()
         clickWindow(frame, frame.pointer(mouseX, mouseY), mouseButton)
     }
@@ -129,7 +142,17 @@ class SlateClickGui : GuiScreen() {
             binding = false
             return
         }
-        if (searchFocus) typeSearch(typedChar, keyCode)
+        if (searchFocus) {
+            typeSearch(typedChar, keyCode)
+            return
+        }
+        if (!binding && isFavoritesShortcut(keyCode)) mc.displayGuiScreen(GuiClickGuiFavorites(this))
+    }
+
+    private fun isFavoritesShortcut(keyCode: Int): Boolean {
+        if (keyCode != Keyboard.KEY_F || Keyboard.isRepeatEvent()) return false
+        val altDown = Keyboard.isKeyDown(Keyboard.KEY_LMENU) || Keyboard.isKeyDown(Keyboard.KEY_RMENU)
+        return altDown && !isCtrlKeyDown() && !isShiftKeyDown()
     }
 
     private fun drawSearch(frame: Frame) {
@@ -260,11 +283,12 @@ class SlateClickGui : GuiScreen() {
     }
 
     private fun frame(): Frame {
+        val contentHeight = (height - FAVORITES_GUTTER).coerceAtLeast(1f)
         val availableWidth = (width - WINDOW_MARGIN * 2).coerceAtLeast(1f)
-        val availableHeight = (height - WINDOW_MARGIN * 2).coerceAtLeast(1f)
+        val availableHeight = (contentHeight - WINDOW_MARGIN * 2).coerceAtLeast(1f)
         val scale = minOf(1f, availableWidth / WINDOW_WIDTH, availableHeight / WINDOW_HEIGHT)
         val x = (width / scale - WINDOW_WIDTH) / 2f
-        val y = (height / scale - WINDOW_HEIGHT) / 2f
+        val y = (contentHeight / scale - WINDOW_HEIGHT) / 2f
         return Frame(x, y, scale)
     }
 
@@ -301,6 +325,7 @@ private fun inside(mouseX: Int, mouseY: Int, box: Box) =
 private const val WINDOW_WIDTH = 640f
 private const val WINDOW_HEIGHT = 380f
 private const val WINDOW_MARGIN = 8f
+private const val FAVORITES_GUTTER = 20f
 
 private const val BACKGROUND = 0xF0141416.toInt()
 private const val HEADER = 0xFF222222.toInt()

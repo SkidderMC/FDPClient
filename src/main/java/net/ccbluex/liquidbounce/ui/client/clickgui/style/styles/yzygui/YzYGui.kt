@@ -9,8 +9,12 @@ import net.ccbluex.liquidbounce.FDPClient
 import net.ccbluex.liquidbounce.FDPClient.CLIENT_NAME
 import net.ccbluex.liquidbounce.features.module.Module
 import net.ccbluex.liquidbounce.features.module.modules.client.HUDModule.guiColor
+import net.ccbluex.liquidbounce.ui.client.clickgui.ClickGuiHeader
 import net.ccbluex.liquidbounce.ui.client.clickgui.ModuleSearch
 import net.ccbluex.liquidbounce.ui.client.clickgui.sidegui.SideGui
+import net.ccbluex.liquidbounce.ui.client.clickgui.style.core.GuiClickGuiFavorites
+import net.ccbluex.liquidbounce.ui.client.clickgui.style.core.NativeFavoritesButton
+import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.BlackStyle.chosenText
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.yzygui.category.yzyCategory
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.yzygui.manager.GUIManager
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.yzygui.panel.Panel
@@ -86,7 +90,7 @@ class YzYGui : GuiScreen() {
 
         try {
             sideGui.initGui()
-            net.ccbluex.liquidbounce.ui.client.clickgui.ClickGuiHeader.close()
+            ClickGuiHeader.close()
         } catch (e: Exception) {
             println("Error initializing sideGui: ${e.message}")
         }
@@ -128,7 +132,7 @@ class YzYGui : GuiScreen() {
             if (mc.theWorld == null) drawRect(0, 0, width, height, 0xff141419.toInt())
 
             if (Mouse.hasWheel()) {
-                val wheel = if (net.ccbluex.liquidbounce.ui.client.clickgui.sidegui.SideGui.anyFocused || net.ccbluex.liquidbounce.ui.client.clickgui.ClickGuiHeader.isOpen) 0 else Mouse.getDWheel()
+                val wheel = if (SideGui.anyFocused || ClickGuiHeader.isOpen) 0 else Mouse.getDWheel()
                 if (wheel != 0) {
                     val handledScroll = panels.asReversed().any { it.handleScroll(mouseX, mouseY, wheel) }
                     if (!handledScroll) {
@@ -147,12 +151,13 @@ class YzYGui : GuiScreen() {
 
             sideGui.drawScreen(mouseX, mouseY, partialTicks, alpha)
 
-            net.ccbluex.liquidbounce.ui.client.clickgui.ClickGuiHeader.draw(sideGui, this, mouseX, mouseY)
+            ClickGuiHeader.draw(sideGui, this, mouseX, mouseY)
 
             bindInputBox?.let { box ->
                 box.drawScreen(mouseX, mouseY, partialTicks)
             }
 
+            if (favoritesButtonVisible) NativeFavoritesButton.draw(fontRendererObj, width, height, mouseX, mouseY)
             search.draw(fontRendererObj, width, Color(guiColor).rgb)
 
             lastMS = System.currentTimeMillis()
@@ -170,11 +175,16 @@ class YzYGui : GuiScreen() {
     override fun mouseClicked(mouseX: Int, mouseY: Int, mouseButton: Int) {
         try {
             if (search.mouseClicked(mouseX, mouseY, mouseButton)) return
-            if (net.ccbluex.liquidbounce.ui.client.clickgui.ClickGuiHeader.handleClick(mouseX, mouseY)) return
+            if (ClickGuiHeader.handleClick(mouseX, mouseY)) return
             bindInputBox?.let { box ->
                 if (box.mouseClicked(mouseX, mouseY, mouseButton)) {
                     return
                 }
+            }
+
+            if (favoritesButtonVisible && NativeFavoritesButton.hovered(width, height, mouseX, mouseY)) {
+                if (mouseButton == 0) mc.displayGuiScreen(GuiClickGuiFavorites(this))
+                return
             }
 
             val adjustedMouseY = mouseY + yShift
@@ -233,6 +243,10 @@ class YzYGui : GuiScreen() {
             }
 
             if (search.keyTyped(typedChar, keyCode, isCtrlKeyDown())) return
+            if (NativeFavoritesButton.isShortcut(keyCode, isCtrlKeyDown()) && canOpenFavoritesFromKeyboard) {
+                mc.displayGuiScreen(GuiClickGuiFavorites(this))
+                return
+            }
 
             super.keyTyped(typedChar, keyCode)
             panels.forEach { it.keyTyped(typedChar, keyCode) }
@@ -241,6 +255,14 @@ class YzYGui : GuiScreen() {
             println("Error during key handling: ${e.message}")
         }
     }
+
+    private val favoritesButtonVisible: Boolean
+        get() = !sideGui.focused && !ClickGuiHeader.isOpen && !bindSelectionMode
+
+    private val canOpenFavoritesFromKeyboard: Boolean
+        get() = favoritesButtonVisible && !search.focused && chosenText == null && panels.none { panel ->
+            (panel.isExtended || search.active) && panel.visibleElements().any { it.isExtended || it.hasModuleKeyCapture }
+        }
 
     fun resetGui() {
         isInitialized = false

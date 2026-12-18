@@ -57,6 +57,7 @@ object NextGenClickGuiServer {
         }
         executor = requestExecutor
         httpServer.executor = requestExecutor
+        httpServer.createContext(NextGenFavoritesHttp.PATH, NextGenFavoritesHttp::handle)
         httpServer.createContext("/") { exchange ->
             try {
                 addCors(exchange)

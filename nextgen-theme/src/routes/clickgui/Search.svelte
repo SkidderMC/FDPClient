@@ -8,12 +8,20 @@
     import {convertToSpacedString, spaceSeperatedNames} from "../../theme/theme_config";
 
     export let modules: Module[];
+    export let favoriteNames: string[] = [];
+    export let favoritesOnly = false;
+    export let favoritesReady = false;
+    export let favoritePending = false;
+    export let favoriteError = "";
+    export let onFavoritesOnlyChange: (enabled: boolean) => void;
+    export let onFavoriteChange: (name: string, favorite: boolean) => Promise<boolean>;
 
     let resultElements: HTMLElement[] = [];
     let searchContainerElement: HTMLElement;
     let autoFocus: boolean = true
     let searchInputElement: HTMLInputElement;
-    let query: string;
+    let query = "";
+    let favoritesButton: HTMLButtonElement;
     let filteredModules: Module[] = [];
     let selectedIndex = 0;
     let hasFocus = false;
@@ -32,31 +40,50 @@
         lowerAliases: module.aliases.map(alias => alias.toLowerCase())
     }));
 
+    $: showResults = favoritesOnly || query.trim().length > 0;
+    $: filteredModules = filterModules(searchableModules, query, favoritesOnly, favoriteNames);
+    $: clampSelection(filteredModules.length);
+
     function reset() {
-        filteredModules = [];
         query = "";
+        selectedIndex = 0;
         $highlightModuleName = null;
     }
 
-    function filterModules(resetIndex: boolean) {
-        if (!query) {
-            reset();
-            return;
-        }
-
-        if (resetIndex) {
-            selectedIndex = 0;
-        }
-
-        const pureQuery = query.toLowerCase().replaceAll(" ", "");
-
-        filteredModules = searchableModules
-            .filter(({lowerName, lowerAliases}) => lowerName.includes(pureQuery)
-                || lowerAliases.some(alias => alias.includes(pureQuery)))
+    function filterModules(
+        source: SearchableModule[], text: string, onlyFavorites: boolean, names: string[],
+    ): Module[] {
+        const pureQuery = text.trim().toLowerCase().replace(/ /g, "");
+        if (!pureQuery && !onlyFavorites) return [];
+        return source.filter(({raw, lowerName, lowerAliases}) =>
+            (!onlyFavorites || names.includes(raw.name)) &&
+            (!pureQuery || lowerName.includes(pureQuery) || lowerAliases.some(alias => alias.includes(pureQuery))))
             .map(({raw}) => raw);
     }
 
+    function clampSelection(length: number) {
+        selectedIndex = Math.min(selectedIndex, Math.max(0, length - 1));
+    }
+
+    function toggleFavorites() {
+        if (!favoritesReady) return;
+        selectedIndex = 0;
+        onFavoritesOnlyChange(!favoritesOnly);
+    }
+
+    async function toggleFavorite(name: string, source: HTMLButtonElement) {
+        if (!favoritesReady || favoritePending) return;
+        const favorite = favoriteNames.includes(name);
+        const focusWouldDisappear = favoritesOnly && favorite && document.activeElement === source;
+        if (!await onFavoriteChange(name, !favorite) || !focusWouldDisappear) return;
+        await tick();
+        if (document.activeElement === document.body || document.activeElement === source) {
+            favoritesButton.focus();
+        }
+    }
+
     async function locateModule(name: string) {
+        if (favoritesOnly) onFavoritesOnlyChange(false);
         $highlightModuleName = name;
         await tick();
         document.getElementById(`clickgui-module-${encodeURIComponent(name)}`)?.focus();
@@ -85,7 +112,7 @@
             return;
         }
         mod.enabled = enabled;
-        filterModules(false);
+        modules = modules;
     }
 
     function handleWindowClick(e: MouseEvent) {
@@ -130,8 +157,7 @@
         }
         mod.enabled = e.enabled;
 
-        // Refilter modules to update enabled state
-        filterModules(false);
+        modules = modules;
     });
 
     listen("clickGuiValueChange", (e: ClickGuiValueChangeEvent) => {
@@ -144,169 +170,241 @@
 <!-- svelte-ignore a11y-no-static-element-interactions -->
 <div
         class="search"
-        class:has-results={query}
-        class:has-focus={hasFocus}
+        class:search-open={showResults}
+        class:search-raised={hasFocus}
         bind:this={searchContainerElement}
         on:mouseenter={() => hasFocus = true}
         on:mouseleave={handleMouseOut}
 >
-    <input
-            type="text"
-            class="search-input"
-            placeholder="Search"
-            aria-label="Search modules"
-            aria-describedby="clickgui-search-help"
-            spellcheck="false"
-            bind:value={query}
-            bind:this={searchInputElement}
-            on:input={() => filterModules(true)}
-            on:keydown={handleBrowserKeyDown}
-            on:focusin={async () => await setTyping(true)}
-            on:focusout={async () => await setTyping(false)}
-    />
+    <div class="search-bar">
+        <input
+                type="text"
+                class="search-input"
+                placeholder={favoritesOnly ? "Search favorites" : "Search"}
+                aria-label={favoritesOnly ? "Search favorite modules" : "Search modules"}
+                aria-describedby="clickgui-search-help"
+                spellcheck="false"
+                bind:value={query}
+                bind:this={searchInputElement}
+                on:input={() => selectedIndex = 0}
+                on:keydown={handleBrowserKeyDown}
+                on:focusin={async () => await setTyping(true)}
+                on:focusout={async () => await setTyping(false)}
+        />
+        <button type="button" class="favorites-filter" aria-pressed={favoritesOnly}
+                bind:this={favoritesButton} disabled={!favoritesReady} on:click={toggleFavorites}>
+            <span aria-hidden="true">★</span> Favorites
+        </button>
+    </div>
+    {#if favoriteError}
+        <div class="favorite-error" role="status">{favoriteError}</div>
+    {/if}
 
     <span class="a11y-description" id="clickgui-search-help">
         Use the arrow keys to select a result, Enter to toggle it, or Shift+Enter to locate it.
         Tab moves to the next control.
     </span>
     <span class="a11y-description" role="status" aria-live="polite">
-        {#if query && filteredModules[selectedIndex]}
+        {#if showResults && filteredModules[selectedIndex]}
             {filteredModules[selectedIndex].name}, {selectedIndex + 1} of {filteredModules.length}
-        {:else if query}
+        {:else if showResults}
             No modules found
         {/if}
     </span>
 
-    {#if query}
+    {#if showResults}
         <div class="results">
             {#if filteredModules.length > 0}
                 {#each filteredModules as {name, enabled, aliases}, index (name)}
-                    <button
-                            type="button"
-                            class="result"
-                            aria-pressed={enabled}
-                            class:enabled
-                            on:click={() => toggleModule(name, !enabled)}
-                            on:contextmenu|preventDefault={() => $highlightModuleName = name}
-                            class:selected={selectedIndex === index}
-                            bind:this={resultElements[index]}
-                    >
-                        <span class="module-name">
-                            {$spaceSeperatedNames ? convertToSpacedString(name) : name}
-                        </span>
-                        <span class="aliases">
-                            {#if aliases.length > 0}
-                                (aka {aliases.map(name => $spaceSeperatedNames ? convertToSpacedString(name) : name).join(", ")})
-                            {/if}
-                        </span>
-                    </button>
+                    <div class="result-row">
+                        <button
+                                type="button"
+                                class="result"
+                                aria-pressed={enabled}
+                                class:result-enabled={enabled}
+                                title="Right-click to locate"
+                                on:click={() => toggleModule(name, !enabled)}
+                                on:contextmenu|preventDefault={() => void locateModule(name)}
+                                class:result-selected={selectedIndex === index}
+                                bind:this={resultElements[index]}
+                        >
+                            <span class="module-name">
+                                {$spaceSeperatedNames ? convertToSpacedString(name) : name}
+                            </span>
+                            <span class="aliases">
+                                {#if aliases.length > 0}
+                                    (aka {aliases.map(name => $spaceSeperatedNames ? convertToSpacedString(name) : name).join(", ")})
+                                {/if}
+                            </span>
+                        </button>
+                        <button type="button" class="result-star"
+                                aria-label={`Favorite ${name}`} aria-pressed={favoriteNames.includes(name)}
+                                aria-disabled={favoritePending} disabled={!favoritesReady}
+                                on:click={(event) => toggleFavorite(name, event.currentTarget)}>
+                            <span aria-hidden="true">{favoriteNames.includes(name) ? "★" : "☆"}</span>
+                        </button>
+                    </div>
                 {/each}
             {:else}
-                <div class="placeholder">No modules found</div>
+                <div class="placeholder">
+                    {favoritesOnly && favoriteNames.length === 0
+                        ? "No favorites yet. Use the star next to a module to save it."
+                        : "No modules found"}
+                </div>
             {/if}
         </div>
     {/if}
 </div>
 
-<style lang="scss">
-
+<style>
+  /* The bundled CEF75 cannot parse :where() or color-mix(). Keep these selectors
+     flat and the critical surface colors concrete. */
   .search {
     position: fixed;
     left: 50%;
     top: 70px;
     transform: translateX(-50%);
-    background-color: var(--clickgui-search-background-color);
-    width: min(600px, calc(100vw - 24px));
-    border-radius: 30px;
+    width: calc(100% - 24px);
+    max-width: 410px;
+    box-sizing: border-box;
+    color: #eef1f6;
+    background-color: #161c27;
+    border-radius: 24px;
     overflow: hidden;
-    transition: ease border-radius 0.2s;
-    box-shadow: 0 0 10px var(--clickgui-search-shadow-color);
+    transition: border-radius 0.15s ease;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
+  }
 
-    &.has-results {
-      border-radius: 10px;
-    }
+  .search-open { border-radius: 12px; }
+  .search:focus-within,
+  .search-raised { z-index: 9999999999; }
 
-    &:focus-within,
-    &.has-focus {
-      z-index: 9999999999;
-    }
+  .search-bar,
+  .result-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .favorites-filter,
+  .result-star,
+  .result {
+    -webkit-appearance: none;
+    appearance: none;
+    box-sizing: border-box;
+    font: inherit;
+    color: #eef1f6;
+    border: 0;
+    background-image: none;
+    box-shadow: none;
+    cursor: pointer;
+  }
+
+  .favorites-filter {
+    padding: 6px 10px;
+    margin-right: 12px;
+    border: 1px solid #51617b;
+    border-radius: 16px;
+    white-space: nowrap;
+    background-color: #283449;
+  }
+
+  .favorites-filter:hover { background-color: #364764; }
+
+  .result-row {
+    gap: 5px;
+    margin: 4px 0;
+  }
+
+  .result {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    padding: 9px 10px;
+    border-radius: 5px;
+    text-align: left;
+    font-size: 14px;
+    background-color: #232b38;
+  }
+
+  .result-selected,
+  .result:hover,
+  .result:focus { background-color: #34445d; }
+  .result-enabled { color: #c2daff; }
+
+  .module-name,
+  .aliases {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .aliases { color: #b9c4d8; }
+
+  .result-star {
+    align-self: stretch;
+    min-width: 34px;
+    padding: 0 6px;
+    border-radius: 5px;
+    font-size: 16px;
+    background-color: #2c394e;
+  }
+
+  .result-star:hover { background-color: #405573; }
+
+  .favorites-filter[aria-pressed="true"],
+  .result-star[aria-pressed="true"] {
+    color: #d2e3ff;
+    background-color: #324c73;
+  }
+
+  .favorites-filter:focus,
+  .result-star:focus,
+  .result:focus {
+    outline: 2px solid #9fc5ff;
+    outline-offset: -2px;
+  }
+
+  .favorites-filter:disabled,
+  .result-star:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  .favorite-error {
+    padding: 0 15px 8px;
+    color: #eef1f6;
+    font-size: 12px;
   }
 
   .results {
-    border-top: solid 2px var(--clickgui-search-border-color);
-    padding: 5px 25px;
+    border-top: 1px solid #47546a;
+    padding: 5px 12px;
     max-height: 250px;
     overflow: auto;
+  }
 
-    .result {
-      font: inherit;
-      font-size: 16px;
-      text-align: left;
-      width: 100%;
-      color: var(--clickgui-text-color);
-      border: 0;
-      background: transparent;
-      padding: 10px 0;
-      transition: ease padding-left 0.2s;
-      cursor: pointer;
-      display: grid;
-      grid-template-columns: max-content 1fr max-content;
-
-      .module-name {
-        color: var(--clickgui-text-dimmed-color);
-        transition: ease color 0.2s;
-      }
-
-      &.enabled {
-        .module-name {
-          color: var(--clickgui-search-enabled-color);
-        }
-      }
-
-      .aliases {
-        color: var(--clickgui-search-alias-color);
-        margin-left: 10px;
-      }
-
-      &.selected {
-        padding-left: 10px;
-      }
-
-      &:hover {
-        color: var(--clickgui-text-color);
-
-        &::after {
-          content: "Right-click to locate";
-          color: var(--clickgui-search-hint-color);
-          font-size: 12px;
-        }
-      }
-    }
-
-    .placeholder {
-      color: var(--clickgui-text-dimmed-color);
-      font: inherit;
-      font-size: 16px;
-      text-align: left;
-      width: 100%;
-      color: var(--clickgui-text-color);
-      border: 0;
-      background: transparent;
-      padding: 10px 0;
-    }
-
-    &::-webkit-scrollbar {
-      width: 0;
-    }
+  .placeholder {
+    color: #bec8da;
+    font-size: 14px;
+    padding: 10px 3px;
   }
 
   .search-input {
-    padding: 15px 25px;
-    background-color: transparent;
-    border: none;
-    font-family: "Inter", sans-serif;
-    font-size: 16px;
-    color: var(--clickgui-text-color);
+    box-sizing: border-box;
+    min-width: 0;
     width: 100%;
+    padding: 15px 16px;
+    background-color: transparent;
+    border: 0;
+    font: 16px "Inter", sans-serif;
+    color: #eef1f6;
   }
+
+  .search-input::placeholder { color: #aebad0; }
+  .search-input:focus { outline: 2px solid #9fc5ff; outline-offset: -2px; }
 </style>

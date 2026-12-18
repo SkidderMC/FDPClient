@@ -19,6 +19,10 @@
     export let enabled: boolean;
     export let description: string;
     export let aliases: string[];
+    export let favorite = false;
+    export let favoritesReady = false;
+    export let favoritePending = false;
+    export let onFavoriteChange: (name: string, favorite: boolean) => Promise<boolean>;
 
     let moduleNameElement: HTMLElement;
     let configurable: ConfigurableSetting;
@@ -116,6 +120,11 @@
                 on:click={toggleModule}>
             {displayName}
         </button>
+        <button type="button" class="favorite-star"
+                aria-label={`Favorite ${displayName}`} aria-pressed={favorite} aria-disabled={favoritePending}
+                disabled={!favoritesReady} on:click={() => onFavoriteChange(name, !favorite)}>
+            <span aria-hidden="true">{favorite ? "★" : "☆"}</span>
+        </button>
         {#if hasSettings}
             <button type="button" class="expand-arrow"
                     aria-label={`${expanded ? "Collapse" : "Expand"} settings for ${displayName}`}
@@ -185,6 +194,24 @@
       text-align: center;
       cursor: pointer;
     }
+
+    .favorite-star {
+      all: unset;
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 38px;
+      height: 100%;
+      text-align: center;
+      font-size: 16px;
+      color: var(--clickgui-text-dimmed-color);
+      cursor: pointer;
+    }
+
+    .favorite-star:hover { color: var(--clickgui-text-color); }
+    .favorite-star[aria-pressed="true"] { color: var(--accent-color, #6abfff); }
+    .favorite-star:disabled { opacity: 0.45; cursor: default; }
+    .favorite-star:focus { outline: 2px solid var(--accent-color, #6abfff); outline-offset: -2px; }
 
     .settings {
       background-color: var(--clickgui-module-settings-background-color);

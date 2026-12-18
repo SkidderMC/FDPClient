@@ -6,11 +6,16 @@
 package net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.fdpdropdown
 
 import net.ccbluex.liquidbounce.FDPClient.CLIENT_NAME
+import net.ccbluex.liquidbounce.FDPClient.moduleManager
 import net.ccbluex.liquidbounce.features.module.Category
 import net.ccbluex.liquidbounce.features.module.modules.client.ClickGUIModule
 import net.ccbluex.liquidbounce.features.module.modules.client.HUDModule.guiColor
+import net.ccbluex.liquidbounce.ui.client.clickgui.ClickGuiHeader
 import net.ccbluex.liquidbounce.ui.client.clickgui.ModuleSearch
 import net.ccbluex.liquidbounce.ui.client.clickgui.sidegui.SideGui
+import net.ccbluex.liquidbounce.ui.client.clickgui.style.core.GuiClickGuiFavorites
+import net.ccbluex.liquidbounce.ui.client.clickgui.style.core.NativeFavoritesButton
+import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.BlackStyle.chosenText
 import net.ccbluex.liquidbounce.ui.client.clickgui.style.styles.fdpdropdown.impl.SettingComponents
 import net.ccbluex.liquidbounce.utils.animations.Animation
 import net.ccbluex.liquidbounce.utils.animations.Direction
@@ -59,7 +64,7 @@ class FDPDropdownClickGUI : GuiScreen() {
             }
 
             sideGui.initGui()
-            net.ccbluex.liquidbounce.ui.client.clickgui.ClickGuiHeader.close()
+            ClickGuiHeader.close()
 
             fadeAnimation = EaseBackIn(400, 1.0, 2.0f)
             openingAnimation = EaseBackIn(400, 0.4, 2.0f)
@@ -78,6 +83,10 @@ class FDPDropdownClickGUI : GuiScreen() {
     override fun keyTyped(typedChar: Char, keyCode: Int) {
         try {
             if (search.keyTyped(typedChar, keyCode, isCtrlKeyDown())) return
+            if (NativeFavoritesButton.isShortcut(keyCode, isCtrlKeyDown()) && canOpenFavoritesFromKeyboard) {
+                mc.displayGuiScreen(GuiClickGuiFavorites(this))
+                return
+            }
             if (keyCode == 1) {
                 openingAnimation.direction = Direction.BACKWARDS
                 fadeAnimation.direction = openingAnimation.direction
@@ -115,7 +124,8 @@ class FDPDropdownClickGUI : GuiScreen() {
                     categoryPanels?.forEach { it.drawScreen(effectiveMouseX, effectiveMouseY) }
                 }
                 sideGui.drawScreen(mouseX, mouseY, partialTicks, (255 * fadeAnimation.output).toInt().coerceIn(0, 255))
-                net.ccbluex.liquidbounce.ui.client.clickgui.ClickGuiHeader.draw(sideGui, this@FDPDropdownClickGUI, mouseX, mouseY)
+                ClickGuiHeader.draw(sideGui, this@FDPDropdownClickGUI, mouseX, mouseY)
+                if (favoritesButtonVisible) NativeFavoritesButton.draw(fontRendererObj, width, height, mouseX, mouseY)
                 search.draw(fontRendererObj, width, Color(guiColor).rgb)
             }
             drawBloom(mouseX - 5, mouseY - 5, 10, 10, 16, Color(guiColor, true))
@@ -128,7 +138,11 @@ class FDPDropdownClickGUI : GuiScreen() {
     override fun mouseClicked(mouseX: Int, mouseY: Int, mouseButton: Int) {
         try {
             if (search.mouseClicked(mouseX, mouseY, mouseButton)) return
-            if (net.ccbluex.liquidbounce.ui.client.clickgui.ClickGuiHeader.handleClick(mouseX, mouseY)) return
+            if (ClickGuiHeader.handleClick(mouseX, mouseY)) return
+            if (favoritesButtonVisible && NativeFavoritesButton.hovered(width, height, mouseX, mouseY)) {
+                if (mouseButton == 0) mc.displayGuiScreen(GuiClickGuiFavorites(this))
+                return
+            }
             val oldFocus = sideGui.focused
             sideGui.mouseClicked(mouseX, mouseY, mouseButton)
             if (!oldFocus) {
@@ -158,6 +172,12 @@ class FDPDropdownClickGUI : GuiScreen() {
             println("Error handling mouse release: ${e.message}")
         }
     }
+
+    private val favoritesButtonVisible: Boolean
+        get() = !sideGui.focused && !ClickGuiHeader.isOpen && openingAnimation.direction == Direction.FORWARDS
+
+    private val canOpenFavoritesFromKeyboard: Boolean
+        get() = favoritesButtonVisible && !search.focused && chosenText == null && moduleManager.none { it.expanded }
 
     fun resetGui() {
         isInitialized = false
