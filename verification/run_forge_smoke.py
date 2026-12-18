@@ -40,6 +40,8 @@ def read_trace(path):
             for line_number, line in enumerate(trace, 1):
                 if line.strip():
                     records.append(json.loads(line))
+    except OSError as error:
+        return [], f"cannot read {path.name}: {error.strerror}"
     except (json.JSONDecodeError, UnicodeDecodeError) as error:
         return [], f"line {line_number}: {error}"
     return records, None
@@ -146,7 +148,11 @@ def main():
     fatal = [marker for marker in ('Exception in thread "Client thread"', "StackOverflowError",
                                   "java.lang.instrument ASSERTION FAILED") if marker in output]
     trace = sandbox / "trace.jsonl"
-    records, trace_error = read_trace(trace)
+    # Startup has no trace producer. Still validate a trace if one was supplied.
+    if args.scenario == "startup" and not trace.exists():
+        records, trace_error = [], None
+    else:
+        records, trace_error = read_trace(trace)
     case_results = [record for record in records if record.get("type") == "end"]
     sprint_owner_probe = "probe=sprint-owner" in args.probe_property
     scenario_pass = args.scenario == "startup" or (
