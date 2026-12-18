@@ -33,19 +33,3 @@ BlockTraceESP follows the nearest marker in the selected profile or a selected b
 ## Verification
 
 The standard Gradle check includes planner, input format, route, file watcher and registry tests. Set the environment variable `FDP_TEST_NATIVES` to the directory with the local LWJGL 2 native libraries to include the offscreen OpenGL test on a supported desktop.
-
-## ViaVersion on Forge 1.8.9
-
-Run `gradlew viaForgeMods` and place the two JARs from `build/viaforge/mods/` in the same Forge profile. This task checks the release SHA-256 of [ViaForge 4.3.2 for 1.8.9](https://github.com/ViaVersion/ViaForge/releases/tag/4.3.2). For an offline build, supply `-PviaForgeJar=/path/to/viaforge-mc189-4.3.2.jar`. Keep only one copy of ViaForge installed.
-
-In Multiplayer the Via button changes the global target. Add, Edit and Direct Connect have a protocol picker. Reset clears that override and follows the global target. Save commits an edit to the server list. Cancel leaves the saved version alone. Direct Connect uses a temporary entry. ViaForge owns protocol translation and persistence. Without the companion mod the standard 1.8.9 client continues to work.
-
-## ONNX models
-
-Place a trusted `name.onnx` next to `name.json` in `FDPCLIENT/neural-models`. Choose it in AiAim → Models. The registry scans before settings load and watches both files while AiAim is active. RefreshModels forces a reload. None unloads the session. The client does not ship a trained model.
-
-The model takes one float32 tensor named by the graph, shaped `[1,10,28]` or `[1,280]`. Dynamic axes are accepted. The first float32 output must give a yaw/pitch pair, using the last frame for sequence outputs. The JSON contains 28 ordered `features` and two `targets`. Each entry needs `name`, `method` (minmax, divide, clamp or identity), `lo` and `hi`. The order must match RotationFeatureExtractor. ShowStatus reports unusable models. Correct the files or select a different model to retry.
-
-## LiquidGlass shader
-
-In the Targets HUD element, choose LiquidGlass. Glass Shader samples the scene under the panel with a two-stage diagonal blur, a rounded outline and a soft shadow. Glass Blur controls the sample radius in screen pixels. Glass Tint, Glass Border and Glass Shadow control the colors and shadow strength. Switch off Glass Shader for a flat panel. FXAA and MotionBlur remain independent world effects.

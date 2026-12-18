@@ -7,7 +7,6 @@ package net.ccbluex.liquidbounce.utils.rotation.ai
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
-import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.File
 import java.io.FileInputStream
@@ -70,20 +69,28 @@ class RotationFeatureScaler private constructor(
 
         fun fromJson(element: JsonElement): RotationFeatureScaler {
             val root = element.asJsonObject
-            val version = if (root.has("version")) root.get("version").asInt else 1
-            val features = parseSpecs(root.getAsJsonArray("features"))
-            val targets = parseSpecs(root.getAsJsonArray("targets"))
+            val version = root.get("version")?.let {
+                require(it.isJsonPrimitive) { "Invalid normalization version" }
+                it.asInt
+            } ?: 1
+            val features = parseSpecs(requireNotNull(root.get("features")) { "Missing features" }.asJsonArray)
+            val targets = parseSpecs(requireNotNull(root.get("targets")) { "Missing targets" }.asJsonArray)
             return RotationFeatureScaler(version, features, targets)
         }
 
         private fun parseSpecs(array: JsonArray): List<FeatureNormalizationSpec> {
             return array.map { element ->
                 val obj = element.asJsonObject
+                fun field(key: String): JsonElement {
+                    val value = requireNotNull(obj.get(key)) { "Missing field $key" }
+                    require(value.isJsonPrimitive) { "Invalid field $key" }
+                    return value
+                }
                 FeatureNormalizationSpec(
-                    name = obj.get("name").asString,
-                    method = parseMethod(obj.get("method").asString),
-                    lo = obj.get("lo").asFloat,
-                    hi = obj.get("hi").asFloat,
+                    name = field("name").asString,
+                    method = parseMethod(field("method").asString),
+                    lo = field("lo").asFloat,
+                    hi = field("hi").asFloat,
                 ).also { spec ->
                     require(spec.lo.isFinite() && spec.hi.isFinite()) { "Non-finite limits for " + spec.name }
                     when (spec.method) {

@@ -7,6 +7,7 @@ package net.ccbluex.liquidbounce.utils.rotation.ai
 
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtException
 import ai.onnxruntime.OnnxJavaType
 import ai.onnxruntime.TensorInfo
 import ai.onnxruntime.OrtSession
@@ -60,7 +61,11 @@ class NeuralOnnxModel(file: File) {
                 val output = loaded.outputInfo.values.firstOrNull()?.info as? TensorInfo
                 require(output?.type == OnnxJavaType.FLOAT && output.shape.size in 1..3 &&
                     output.shape.last().let { it == 2L || it < 0 }) { "Expected a float32 yaw/pitch output" }
-            } catch (error: Exception) {
+            } catch (error: OrtException) {
+                fail(error)
+            } catch (error: IllegalArgumentException) {
+                fail(error)
+            } catch (error: IllegalStateException) {
                 fail(error)
             } catch (error: LinkageError) {
                 fail(error)
@@ -75,18 +80,28 @@ class NeuralOnnxModel(file: File) {
         return try {
             OnnxTensor.createTensor(env, FloatBuffer.wrap(features), shape).use { input ->
                 activeSession.run(Collections.singletonMap(inputName, input)).use { result ->
-                    var value = result[0].value
-                    while (value is Array<*>) value = value.lastOrNull()
-                    require(value is FloatArray && value.size == 2 && value.all { it.isFinite() }) {
-                        "Expected two finite rotation values"
-                    }
-                    value
+                    rotationPair(result[0].value)
                 }
             }
-        } catch (error: Exception) {
+        } catch (error: OrtException) {
+            fail(error)
+            null
+        } catch (error: IllegalArgumentException) {
+            fail(error)
+            null
+        } catch (error: IllegalStateException) {
             fail(error)
             null
         }
+    }
+
+    private fun rotationPair(output: Any?): FloatArray {
+        var value = output
+        while (value is Array<*>) value = value.lastOrNull()
+        require(value is FloatArray && value.size == 2 && value.all { it.isFinite() }) {
+            "Expected two finite rotation values"
+        }
+        return value
     }
 
     private fun fail(error: Throwable) {

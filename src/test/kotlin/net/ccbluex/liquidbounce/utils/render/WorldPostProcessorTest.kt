@@ -37,7 +37,7 @@ class WorldPostProcessorTest {
             glDisable(GL_SCISSOR_TEST)
             val start = GlStateSnapshot.capture()
             val clear = java.awt.Color(0, 0, 0, 0)
-            assertTrue(GlassPanelShader.draw(64f, 64f, 12f, 6f, clear, clear, 0f, 1f))
+            assertTrue(GlassPanelShader.draw(64f, 64f, GlassPanelShader.Style(12f, 6f, clear, clear, 0f), 1f))
             assertEquals(emptyList<String>(), start.changes(GlStateSnapshot.capture()))
             fun red(x: Int, y: Int): Int {
                 val bytes = BufferUtils.createByteBuffer(4)
@@ -48,7 +48,7 @@ class WorldPostProcessorTest {
             assertEquals(0, red(16, 16))
             assertEquals(255, red(95, 95))
             glTranslatef(-30f, 0f, 0f)
-            assertTrue(GlassPanelShader.draw(40f, 40f, 6f, 0f, clear, clear, 0.4f, 0.8f))
+            assertTrue(GlassPanelShader.draw(40f, 40f, GlassPanelShader.Style(6f, 0f, clear, clear, 0.4f), 0.8f))
             assertEquals(GL_NO_ERROR, glGetError())
         } finally {
             GlassPanelShader.close()

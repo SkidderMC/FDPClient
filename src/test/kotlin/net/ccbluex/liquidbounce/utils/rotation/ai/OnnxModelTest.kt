@@ -40,7 +40,8 @@ class OnnxModelTest {
         assertFalse(incompatible.isLoaded)
         assertNotNull(incompatible.getLoadError())
         val json = directory.newFile("bad.json")
-        for (body in listOf("broken", """{"features":[],"targets":[]}""")) {
+        for (body in listOf("broken", "{}", """{"features":[{}],"targets":[]}""",
+            """{"features":{"a":1},"targets":[]}""", """{"features":[],"targets":[]}""")) {
             json.writeText(body)
             val predictor = NeuralRotationPredictor(model(sequence), json)
             try {

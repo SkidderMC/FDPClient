@@ -54,8 +54,10 @@ object GlassPanelShader {
 
     private fun uniform(name: String) = locations.getOrPut(name) { glGetUniformLocation(program, name) }
 
-    fun draw(w: Float, h: Float, radius: Float, blur: Float, tint: Color, stroke: Color, shadow: Float, opacity: Float): Boolean {
-        if (w <= 0 || h <= 0 || opacity <= 0) return false
+    data class Style(val radius: Float, val blur: Float, val tint: Color, val stroke: Color, val shadow: Float)
+    private data class Region(val x: Int, val y: Int, val width: Int, val height: Int)
+
+    private fun screenRegion(w: Float, h: Float, blur: Float): Region? {
         glGetFloat(GL_MODELVIEW_MATRIX, model)
         glGetFloat(GL_PROJECTION_MATRIX, projection)
         glGetInteger(GL_VIEWPORT, viewport)
@@ -65,7 +67,7 @@ object GlassPanelShader {
         var top = Float.NEGATIVE_INFINITY
         for (i in 0..3) {
             if (!GLU.gluProject(if (i and 1 == 0) 0f else w, if (i < 2) 0f else h, 0f, model, projection, viewport, point))
-                return false
+                return null
             left = minOf(left, point[0])
             right = maxOf(right, point[0])
             bottom = minOf(bottom, point[1])
@@ -76,8 +78,14 @@ object GlassPanelShader {
         val y = maxOf(viewport[1], floor(bottom).toInt() - padding)
         val width = minOf(viewport[0] + viewport[2], ceil(right).toInt() + padding) - x
         val height = minOf(viewport[1] + viewport[3], ceil(top).toInt() + padding) - y
-        if (width <= 0 || height <= 0) return false
+        return if (width > 0 && height > 0) Region(x, y, width, height) else null
+    }
 
+    fun draw(w: Float, h: Float, style: Style, opacity: Float): Boolean {
+        if (w <= 0 || h <= 0 || opacity <= 0) return false
+        val region = screenRegion(w, h, style.blur) ?: return false
+        val width = region.width
+        val height = region.height
         val previous = glGetInteger(GL_CURRENT_PROGRAM)
         val unit = glGetInteger(GL_ACTIVE_TEXTURE)
         glPushAttrib(GL_ALL_ATTRIB_BITS)
@@ -94,7 +102,7 @@ object GlassPanelShader {
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
                 glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, textureWidth, textureHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, null as java.nio.ByteBuffer?)
             }
-            glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, x, y, width, height)
+            glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, region.x, region.y, width, height)
             glDisable(GL_DEPTH_TEST)
             glDepthMask(false)
             glDisable(GL_ALPHA_TEST)
@@ -103,14 +111,14 @@ object GlassPanelShader {
             glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
             glUseProgram(program)
             glUniform1i(uniform("scene"), 0)
-            glUniform4f(uniform("region"), x.toFloat(), y.toFloat(), width.toFloat(), height.toFloat())
+            glUniform4f(uniform("region"), region.x.toFloat(), region.y.toFloat(), width.toFloat(), height.toFloat())
             glUniform2f(uniform("texel"), 1f / textureWidth, 1f / textureHeight)
-            glUniform4f(uniform("panel"), w, h, radius, blur)
-            glUniform2f(uniform("alpha"), opacity, shadow)
+            glUniform4f(uniform("panel"), w, h, style.radius, style.blur)
+            glUniform2f(uniform("alpha"), opacity, style.shadow)
             fun color(name: String, c: Color) =
                 glUniform4f(uniform(name), c.red / 255f, c.green / 255f, c.blue / 255f, c.alpha / 255f)
-            color("tint", tint)
-            color("stroke", stroke)
+            color("tint", style.tint)
+            color("stroke", style.stroke)
             glBegin(GL_QUADS)
             glVertex2f(-10f, -10f)
             glVertex2f(w + 10f, -10f)

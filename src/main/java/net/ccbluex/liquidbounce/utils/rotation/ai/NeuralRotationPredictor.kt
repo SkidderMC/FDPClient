@@ -9,7 +9,9 @@ import net.ccbluex.liquidbounce.utils.rotation.Rotation
 import net.ccbluex.liquidbounce.utils.rotation.RotationUtils
 import net.minecraft.client.entity.EntityPlayerSP
 import net.minecraft.entity.EntityLivingBase
+import com.google.gson.JsonParseException
 import java.io.File
+import java.io.IOException
 
 class NeuralRotationPredictor(modelFile: File, normalizationFile: File) {
 
@@ -34,8 +36,14 @@ class NeuralRotationPredictor(modelFile: File, normalizationFile: File) {
                     "Expected $FEATURE_COUNT features and 2 targets"
                 }
             }
-        } catch (error: Exception) {
-            loadError = "failed to load normalization: ${error.message}"
+        } catch (error: IOException) {
+            normalizationError(error)
+        } catch (error: JsonParseException) {
+            normalizationError(error)
+        } catch (error: IllegalArgumentException) {
+            normalizationError(error)
+        } catch (error: IllegalStateException) {
+            normalizationError(error)
         }
         scaler = loadedScaler
         if (loadedScaler != null) {
@@ -50,6 +58,10 @@ class NeuralRotationPredictor(modelFile: File, normalizationFile: File) {
         if (!model.isLoaded && loadError == null) {
             loadError = "failed to load model: ${model.getLoadError()}"
         }
+    }
+
+    private fun normalizationError(error: Throwable) {
+        loadError = "failed to load normalization: " + error.message
     }
 
     fun isReady(): Boolean = loadError == null && model.isLoaded && scaler != null

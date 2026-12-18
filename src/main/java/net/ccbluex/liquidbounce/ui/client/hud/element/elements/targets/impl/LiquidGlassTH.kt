@@ -37,8 +37,9 @@ class LiquidGlassTH(owner: Targets) : TargetStyle("LiquidGlass", owner, true) {
         }
         if (!targetInstance.glassShader) shaderFailed = false
         val shaded = targetInstance.glassShader && !shaderFailed && Shader.shadersSupported && runCatching {
-            GlassPanelShader.draw(w, 52f, 13f, targetInstance.glassBlur, targetInstance.glassTint,
-                targetInstance.glassRim, targetInstance.glassShadow, getColor(Color.WHITE).alpha / 255f)
+            val style = GlassPanelShader.Style(13f, targetInstance.glassBlur, targetInstance.glassTint,
+                targetInstance.glassRim, targetInstance.glassShadow)
+            GlassPanelShader.draw(w, 52f, style, getColor(Color.WHITE).alpha / 255f)
         }.getOrElse {
             shaderFailed = true
             GlassPanelShader.close()

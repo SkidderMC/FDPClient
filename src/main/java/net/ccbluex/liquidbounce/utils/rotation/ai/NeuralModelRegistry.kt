@@ -33,8 +33,7 @@ class NeuralModelRegistry {
         for (model in files) {
             val name = model.nameWithoutExtension
             if (!model.extension.equals("onnx", true) || name.isBlank() || name.equals("None", true)) continue
-            val json = normalizations[name.lowercase()] ?: continue
-            pairs[name] = PairFiles(model, json)
+            normalizations[name.lowercase()]?.let { pairs[name] = PairFiles(model, it) }
         }
         models = pairs
     }
