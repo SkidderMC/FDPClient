@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="zavz/banner.svg" alt="ZAVZ" width="720">
+  <img src="zavz/zavz-banner.svg" alt="ZAVZ Injector" width="100%">
+</p>
+<p align="center">
+  <img src="zavz/zavz-logo-animated.svg" alt="ZAVZ" width="112">
 </p>
 
 # ZAVZ
@@ -9,10 +12,6 @@ Download ZAVZ from the [latest ZAVZ release](https://github.com/opZywl/Zavz/rele
 Download the Inject JAR from the [latest FDPClient release](https://github.com/SkidderMC/FDPClient/releases/latest). The file name is `fdpclient-inject-<version>.jar`.
 
 The same Inject JAR loads FDPClient into official Lunar Client **1.8.9** and Forge **1.8.9**.
-
-<p align="center">
-  <img src="zavz/inject.svg" alt="JAR to ZAVZ to the running game" width="720">
-</p>
 
 ZAVZ includes the DLL. No `-javaagent` argument is needed. You can rename the JAR. ZAVZ recognizes its contents. Keep it at the selected location, and select it again if you move or update it. Older startup-only bundles need a current build before a running game can load them.
 
