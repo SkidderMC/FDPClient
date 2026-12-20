@@ -9,7 +9,7 @@ Discord: <a href="https://discord.gg/WV6qPzyqTx">discord.gg/fdpclient </a><br>
 ## Installing FDPClient
 Click [here](docs/INSTALLING.md) for instructions on how to install FDPClient
 
-For official Lunar Client 1.8.9, use `fdpclient-inject-<version>.jar` with ZAVZ. See [Lunar setup](docs/LUNAR.md). The existing Forge installation is preserved.
+For Lunar Client 1.8.9 and Forge 1.8.9, download [ZAVZ](https://github.com/opZywl/Zavz/releases/latest) and `fdpclient-inject-<version>.jar` from the [latest release](https://github.com/SkidderMC/FDPClient/releases/latest). See [ZAVZ setup](docs/ZAVZ.md).
 
 ## The staff team
 Click [here](docs/TEAM.md) to find learn about FDPClient's team

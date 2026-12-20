@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 120" role="img" aria-label="ZAVZ inject flow">
+  <rect width="720" height="120" rx="16" fill="#10060c"/>
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#f4f4f5">
+    <rect x="24" y="34" width="150" height="52" rx="10" fill="#1c0a12" stroke="#ff0054" stroke-opacity="0.7"/>
+    <text x="99" y="65" text-anchor="middle">JAR</text>
+    <rect x="286" y="34" width="150" height="52" rx="10" fill="#1c0a12" stroke="#ff0054" stroke-opacity="0.7"/>
+    <text x="361" y="65" text-anchor="middle">ZAVZ</text>
+    <rect x="546" y="34" width="150" height="52" rx="10" fill="#1c0a12" stroke="#ff0054" stroke-opacity="0.7"/>
+    <text x="621" y="65" text-anchor="middle">GAME</text>
+  </g>
+  <path d="M186 60h86" stroke="#ff0054" stroke-width="2" stroke-dasharray="8 8">
+    <animate attributeName="stroke-dashoffset" values="32;0" dur="0.9s" repeatCount="indefinite"/>
+  </path>
+  <path d="M448 60h86" stroke="#ff0054" stroke-width="2" stroke-dasharray="8 8">
+    <animate attributeName="stroke-dashoffset" values="32;0" dur="0.9s" repeatCount="indefinite"/>
+  </path>
+  <circle r="4" fill="#ff4d8d">
+    <animateMotion dur="1.8s" repeatCount="indefinite" path="M186 60 H272"/>
+  </circle>
+  <circle r="4" fill="#ff4d8d">
+    <animateMotion dur="1.8s" begin="0.4s" repeatCount="indefinite" path="M448 60 H534"/>
+  </circle>
+</svg>
