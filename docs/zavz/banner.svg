@@ -27,6 +27,6 @@
     </path>
   </g>
   <text x="140" y="78" fill="#f4f4f5" font-family="Segoe UI, Arial, sans-serif" font-size="42" font-weight="700" letter-spacing="8">ZAVZ</text>
-  <text x="142" y="112" fill="#ff7aa8" font-family="Segoe UI, Arial, sans-serif" font-size="16" letter-spacing="2">LUNAR 1.8.9  ·  FORGE 1.8.9</text>
+  <text x="142" y="112" fill="#ff7aa8" font-family="Segoe UI, Arial, sans-serif" font-size="16" letter-spacing="2">LUNAR 1.8.9 / FORGE 1.8.9</text>
   <rect x="1" y="1" width="718" height="166" rx="18" fill="none" stroke="#ff0054" stroke-opacity="0.45"/>
 </svg>
