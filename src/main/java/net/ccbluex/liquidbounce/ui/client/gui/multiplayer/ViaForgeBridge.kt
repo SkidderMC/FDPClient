@@ -17,6 +17,9 @@ internal class ViaForgeBridge private constructor(private val manager: Any) {
         .getMethod("storeServerProtocolVersion", InetAddress::class.java, getVersion.returnType)
     private val target = manager.javaClass.getMethod("getTargetVersion")
     private val getName = getVersion.returnType.getMethod("getName")
+    private val protocolId = getVersion.returnType.getMethod("getOriginalVersion")
+    private val versionType = getVersion.returnType.getMethod("getVersionType")
+    private val releaseType = versionType.invoke(manager.javaClass.getMethod("getNativeVersion").invoke(manager))
     private val globalSelector = selector.getConstructor(GuiScreen::class.java)
     private val serverSelector = selector.getConstructor(GuiScreen::class.java, Boolean::class.javaPrimitiveType, callback)
 
@@ -24,7 +27,15 @@ internal class ViaForgeBridge private constructor(private val manager: Any) {
         check(server.isAssignableFrom(ServerData::class.java)) { "Missing ViaForge ServerData mixin" }
     }
 
-    // Custom pings and background reconnects bypass the vanilla methods intercepted by ViaForge.
+    // Reading an entry must not call VersionTracker. It stores one value per IP and changes
+    // ViaForge's global target until that channel closes, which races concurrent list pings.
+    fun statusProtocol(data: ServerData): Int? {
+        val version = read(data) ?: target.invoke(manager)
+        if (versionType.invoke(version) != releaseType) return null
+        return (protocolId.invoke(version) as Int).takeIf { it >= 4 }
+    }
+
+    // Older protocols and background reconnects still need ViaForge's translation pipeline.
     fun track(address: InetAddress, data: ServerData) {
         trackVersion.invoke(null, address, read(data) ?: target.invoke(manager))
     }

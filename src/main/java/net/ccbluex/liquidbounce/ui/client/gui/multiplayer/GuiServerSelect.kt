@@ -48,6 +48,7 @@ import org.lwjgl.opengl.GL11
 import org.lwjgl.opengl.GL20
 import java.awt.Color
 import java.net.InetAddress
+import java.net.Socket
 import java.net.UnknownHostException
 import java.net.URL
 import java.net.URLEncoder
@@ -68,7 +69,8 @@ class GuiServerSelect(private val prevGui: GuiScreen) : AbstractScreen() {
     // ServerList must be created in initGui (GuiScreen.mc is null during construction)
     private lateinit var serverList: ServerList
     private val pingManagers = Collections.synchronizedList(ArrayList<PendingPing>())
-    private var pingGeneration = 0
+    private val statusSockets = mutableMapOf<Socket, Long>()
+    @Volatile private var pingGeneration = 0
     private var needsPing = true
 
     private var searchText = ""
@@ -380,15 +382,21 @@ class GuiServerSelect(private val prevGui: GuiScreen) : AbstractScreen() {
         serverList.loadServerList()
         selectedIndex = selectedIndex.coerceAtMost(serverList.countServers() - 1)
         iconCache.clear()
-        val generation = ++pingGeneration
+        val generation = pingGeneration
 
-        // One daemon thread per server (vanilla GuiMultiplayer pattern). The generation guard keeps a
-        // late failure from an older refresh from overwriting the current ping pass.
-        for (i in 0 until serverList.countServers()) {
-            val data = serverList.getServerData(i)
+        // Capture every selection before any older ViaForge pipeline can change the global target.
+        val entries = (0 until serverList.countServers()).map { index ->
+            val data = serverList.getServerData(index)
+            data to via?.statusProtocol(data)
+        }
+        for ((data, protocol) in entries) {
             data.pingToServer = -2L
             data.serverMOTD = "${EnumChatFormatting.GRAY}Pinging..."
             data.populationInfo = ""
+            if (protocol != null) {
+                queryStatus(data, protocol, generation)
+                continue
+            }
             SharedScopes.IO.launch {
                 try {
                     pingServer(data, generation)
@@ -396,6 +404,32 @@ class GuiServerSelect(private val prevGui: GuiScreen) : AbstractScreen() {
                     if (generation == pingGeneration) {
                         data.pingToServer = -1L
                         data.serverMOTD = "${EnumChatFormatting.RED}Can't connect to server"
+                    }
+                }
+            }
+        }
+    }
+
+    private fun queryStatus(data: ServerData, protocol: Int, generation: Int) {
+        val socket = Socket()
+        statusSockets[socket] = Minecraft.getSystemTime()
+        data.playerList = null
+        SharedScopes.IO.launch {
+            val result = runCatching {
+                socket.use {
+                    val address = ServerAddress.fromString(data.serverIP) ?: throw UnknownHostException(data.serverIP)
+                    ViaServerPing(protocol, PING_TIMEOUT_MS.toInt()).query(it, address.ip, address.port)
+                }
+            }.getOrNull()
+            mc.addScheduledTask {
+                statusSockets.remove(socket)
+                if (generation == pingGeneration) {
+                    if (result == null) {
+                        data.pingToServer = -1L
+                        data.serverMOTD = EnumChatFormatting.DARK_RED.toString() + "Can't connect to server."
+                    } else {
+                        applyServerStatus(data, result.status)
+                        data.pingToServer = result.latency
                     }
                 }
             }
@@ -497,6 +531,11 @@ class GuiServerSelect(private val prevGui: GuiScreen) : AbstractScreen() {
 
     private fun processPendingPings() {
         val now = Minecraft.getSystemTime()
+        statusSockets.entries.removeIf { (socket, startedAt) ->
+            val expired = now - startedAt > PING_TIMEOUT_MS
+            if (expired) runCatching { socket.close() }
+            expired
+        }
         synchronized(pingManagers) {
             val iterator = pingManagers.iterator()
             while (iterator.hasNext()) {
@@ -526,6 +565,9 @@ class GuiServerSelect(private val prevGui: GuiScreen) : AbstractScreen() {
     }
 
     private fun clearPendingPings() {
+        pingGeneration++
+        statusSockets.keys.forEach { runCatching { it.close() } }
+        statusSockets.clear()
         val copy = synchronized(pingManagers) {
             pingManagers.toTypedArray().also {
                 pingManagers.clear()
