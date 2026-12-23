@@ -5,6 +5,7 @@
  */
 package net.ccbluex.liquidbounce.injection.forge.mixins.item;
 
+import net.ccbluex.liquidbounce.features.module.modules.combat.AutoBlock;
 import net.ccbluex.liquidbounce.features.module.modules.combat.KillAura;
 import net.ccbluex.liquidbounce.features.module.modules.movement.NoSlow;
 import net.ccbluex.liquidbounce.features.module.modules.client.Animation;
@@ -125,8 +126,9 @@ public abstract class MixinItemRenderer {
         }
 
         if (itemToRender != null) {
-            boolean isForceBlocking = (itemToRender.getItem() instanceof ItemSword && !killAura.getAutoBlock().equals("Off") &&
-                    (killAura.getRenderBlocking() || killAura.getTarget() != null && (killAura.getBlinkAutoBlock() || killAura.getForceBlockRender()))
+            boolean isForceBlocking = (itemToRender.getItem() instanceof ItemSword &&
+                    (AutoBlock.INSTANCE.getRenderBlocking() || !killAura.getAutoBlock().equals("Off") &&
+                    (killAura.getRenderBlocking() || killAura.getTarget() != null && (killAura.getBlinkAutoBlock() || killAura.getForceBlockRender())))
                     || noSlow.isUNCPBlocking());
 
             if (itemToRender.getItem() instanceof ItemMap) {
