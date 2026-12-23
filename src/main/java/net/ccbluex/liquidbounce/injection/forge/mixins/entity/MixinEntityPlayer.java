@@ -6,6 +6,7 @@
 package net.ccbluex.liquidbounce.injection.forge.mixins.entity;
 
 import com.mojang.authlib.GameProfile;
+import net.ccbluex.liquidbounce.features.module.modules.combat.AutoBlock;
 import net.ccbluex.liquidbounce.features.module.modules.combat.KeepSprint;
 import net.ccbluex.liquidbounce.features.module.modules.combat.KillAura;
 import net.ccbluex.liquidbounce.features.module.modules.movement.NoSlow;
@@ -127,8 +128,9 @@ public abstract class MixinEntityPlayer extends MixinEntityLivingBase {
                 return;
             }
 
-            boolean isForceBlocking = (stack.getItem() instanceof ItemSword && !killAura.getAutoBlock().equals("Off") &&
-                    (killAura.getRenderBlocking() || killAura.getTarget() != null && (killAura.getBlinkAutoBlock() || killAura.getForceBlockRender()))
+            boolean isForceBlocking = (stack.getItem() instanceof ItemSword &&
+                    (AutoBlock.INSTANCE.getRenderBlocking() || !killAura.getAutoBlock().equals("Off") &&
+                    (killAura.getRenderBlocking() || killAura.getTarget() != null && (killAura.getBlinkAutoBlock() || killAura.getForceBlockRender())))
                     || noSlow.isUNCPBlocking());
 
             if (isForceBlocking) {

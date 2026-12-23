@@ -6,6 +6,7 @@
 package net.ccbluex.liquidbounce.injection.forge.mixins.item;
 
 
+import net.ccbluex.liquidbounce.features.module.modules.combat.AutoBlock;
 import net.ccbluex.liquidbounce.features.module.modules.combat.KillAura;
 import net.ccbluex.liquidbounce.features.module.modules.movement.NoSlow;
 import net.ccbluex.liquidbounce.injection.implementations.IMixinItemStack;
@@ -45,8 +46,9 @@ public class MixinMixinItemStack implements IMixinItemStack {
         final NoSlow noSlow = NoSlow.INSTANCE;
 
         if ((Object) this == mc.getItemRenderer().itemToRender) {
-            boolean isForceBlocking = (item instanceof ItemSword && !killAura.getAutoBlock().equals("Off") &&
-                    (killAura.getRenderBlocking() || killAura.getTarget() != null && (killAura.getBlinkAutoBlock() || killAura.getForceBlockRender()))
+            boolean isForceBlocking = (item instanceof ItemSword &&
+                    (AutoBlock.INSTANCE.getRenderBlocking() || !killAura.getAutoBlock().equals("Off") &&
+                    (killAura.getRenderBlocking() || killAura.getTarget() != null && (killAura.getBlinkAutoBlock() || killAura.getForceBlockRender())))
                     || noSlow.isUNCPBlocking()) && ClassUtils.INSTANCE.hasClass("com.orangemarshall.animations.BlockhitAnimation");
 
             if (isForceBlocking) {
